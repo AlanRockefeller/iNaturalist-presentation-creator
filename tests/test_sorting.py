@@ -1,6 +1,6 @@
 from app.models import AnnotationOverrides
 from app.project import add_observations
-from app.sorting import group_of, insert_sorted, passes_filters, sort_ids
+from app.sorting import group_of, insert_sorted, min_faves_for, passes_filters, sort_ids
 from tests.conftest import make_obs
 from tests.helpers import norm, project, source
 
@@ -110,6 +110,37 @@ def test_min_favorites_filter():
     pr = proj(min_faves=0)
     st = {s.id: s for s in pr.observations}
     assert all(passes_filters(OBS[i], st[i], pr) for i in pr.order)
+
+
+def _with_sources(pr, a=None, b=None, b_enabled=True, both=()):
+    """Set each source's min_faves; observations in `both` are found by a and b, the rest by a."""
+    srcs = [pr.sources[0].model_copy(update={"min_faves": a}),
+            pr.sources[1].model_copy(update={"min_faves": b, "enabled": b_enabled})]
+    states = [s.model_copy(update={"source_ids": ["a", "b"] if s.id in both else ["a"]}) for s in pr.observations]
+    return pr.model_copy(update={"sources": srcs, "observations": states})
+
+
+def _kept(pr):
+    st = {s.id: s for s in pr.observations}
+    return [i for i in pr.order if passes_filters(OBS[i], st[i], pr)]
+
+
+def test_source_min_favorites_overrides_the_project_setting():
+    # faves: 1->3, 2->17, 3->0, 4->5, 5->17, 6->1
+    assert _kept(_with_sources(proj(min_faves=0), a=5)) == [2, 4, 5]
+    assert _kept(_with_sources(proj(min_faves=5), a=0)) == [1, 2, 3, 4, 5, 6]
+    # None falls back to the project setting
+    assert _kept(_with_sources(proj(min_faves=5), a=None)) == [2, 4, 5]
+    st = {s.id: s for s in proj().observations}
+    assert min_faves_for(st[1], _with_sources(proj(min_faves=4), a=None)) == 4
+
+
+def test_observation_in_two_sources_uses_the_lower_minimum():
+    pr = _with_sources(proj(), a=10, b=2, both=(1, 6))
+    assert _kept(pr) == [1, 2, 5]  # 1 (3 faves) passes through b; 6 (1 fave) fails both
+    # A disabled source's minimum does not count
+    pr = _with_sources(proj(), a=10, b=0, b_enabled=False, both=(1, 6))
+    assert _kept(pr) == [2, 5]
 
 
 def test_unavailable_placeholders_sort_last():

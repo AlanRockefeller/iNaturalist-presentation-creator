@@ -14,7 +14,7 @@ from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 PROJECT_FORMAT = "dikarya-presentation"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 PROJECT_EXTENSION = ".dikarya-presentation.json"
 
 SortKey = Literal["taxonomic", "favorites", "observed_on", "created_at", "name", "original", "random", "custom",
@@ -119,6 +119,9 @@ class Source(_Model):
     enabled: bool = True
     related: Optional[RelatedSource] = None
     rare: Optional[RareSource] = None
+    # Minimum favorites for this source's observations (schema 9). None = the
+    # project's settings.min_faves. See min_faves_for() in sorting.py.
+    min_faves: Optional[int] = Field(default=None, ge=0, le=1_000_000)
 
 
 class AnnotationSettings(_Model):

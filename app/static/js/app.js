@@ -117,7 +117,7 @@
   function newProject() {
     return {
       format: 'dikarya-presentation',
-      schema_version: 8,
+      schema_version: 9,
       sources: [],
       settings: {
         title: '', presenter: '', background: 'black', title_photo: null,
@@ -331,11 +331,47 @@
     const ids = new Set(o.photos.map((p) => p.id));
     return st.selected_photo_ids.filter((p) => ids.has(p)).length;
   }
+  // Mirror of min_faves_for() in sorting.py: the lowest minimum among the
+  // enabled sources that found an observation, each using its own min_faves
+  // or else the toolbar's; with no such source, the toolbar's.
+  function minFavesFor(st, en = enabledSourceIds()) {
+    const def = S.project.settings.min_faves || 0;
+    const ids = st.source_ids || [];
+    let low = null;
+    for (const src of S.project.sources) {
+      if (!en.has(src.id) || !ids.includes(src.id)) continue;
+      const v = src.min_faves == null ? def : src.min_faves;
+      if (low === null || v < low) low = v;
+    }
+    return low === null ? def : low;
+  }
   function slideEligible(st, en = enabledSourceIds()) {
     const o = S.obs.get(st.id);
     if (!o || st.status !== 'active') return false;
-    if ((o.faves_count || 0) < (S.project.settings.min_faves || 0)) return false;
+    if ((o.faves_count || 0) < minFavesFor(st, en)) return false;
     return !hiddenBySources(st, en);
+  }
+  // A source's own minimum favorites. Blank means the toolbar's value.
+  function sourceFavesInput(src, after) {
+    return el('input', {
+      type: 'number', class: 'faves-input', min: '0', max: '1000000', step: '1',
+      value: src.min_faves == null ? '' : String(src.min_faves),
+      placeholder: String(S.project.settings.min_faves || 0),
+      title: 'Minimum favorites for this source. Leave blank to use the Minimum favorites setting on Select & Organize.',
+      'aria-label': `Minimum favorites for ${src.label || 'this source'}`,
+      onchange: (e) => {
+        const raw = e.target.value.trim();
+        const v = parseInt(raw, 10);
+        src.min_faves = raw === '' || Number.isNaN(v) ? null : Math.max(0, Math.min(1000000, v));
+        e.target.value = src.min_faves == null ? '' : String(src.min_faves);
+        markDirty();
+        if (after) after();
+      },
+    });
+  }
+  function sourceFavesRow(src) {
+    return el('label', { class: 'who faves-row' }, 'Minimum favorites ', sourceFavesInput(src),
+      ' (blank: use the setting on Select & Organize)');
   }
 
   // ---------------------------------------------------------------- steps
@@ -496,6 +532,7 @@
           }),
           el('a', { class: 'url', href: src.url, target: '_blank', rel: 'noopener noreferrer', text: src.url }),
           el('span', { class: 'who', text: whose + (login ? ` Click ${mine ? 'Mine' : 'Search'} to change.` : '') }),
+          sourceFavesRow(src),
         ),
         el('span', { class: 'count-pill', text: count === undefined ? '' : plural(count, 'observation') }),
         removeSourceButton(src),
@@ -562,6 +599,7 @@
         }),
         src.url ? el('a', { class: 'url', href: src.url, target: '_blank', rel: 'noopener noreferrer', text: src.url }) : null,
         el('span', { class: 'who', text: `${plural(species, 'species', 'species')} searched for ${what}, using the settings in More photos (Select & Organize). Searched only when you ask, so refreshing does not repeat it.` }),
+        sourceFavesRow(src),
       ),
       el('span', { class: 'count-pill', text: plural(kept, 'observation') }),
       el('button', {
@@ -600,6 +638,7 @@
         }),
         el('a', { class: 'url', href: src.url, target: '_blank', rel: 'noopener noreferrer', text: src.url }),
         el('span', { class: 'who', text: `${how.join(', ')}. Searched only when you ask, so refreshing does not repeat it; the counts are updated.` }),
+        sourceFavesRow(src),
       ),
       el('span', { class: 'count-pill', text: plural(kept, 'observation') }),
       searched ? el('button', {
@@ -859,7 +898,6 @@
 
   function organizeItems() {
     const needle = $('#find').value.trim().toLowerCase();
-    const minF = S.project.settings.min_faves || 0;
     const en = enabledSourceIds();
     const items = [];
     let hiddenFaves = 0;
@@ -872,7 +910,7 @@
       const o = S.obs.get(id);
       if (st.status === 'active' && o) {
         if (hiddenBySources(st, en)) { hiddenSources++; continue; }
-        if ((o.faves_count || 0) < minF) { hiddenFaves++; continue; }
+        if ((o.faves_count || 0) < minFavesFor(st, en)) { hiddenFaves++; continue; }
       }
       if (!findMatches(id, needle)) continue;
       const g = groupOf(id, en);
@@ -910,8 +948,10 @@
       if (item.type === 'group') {
         const g = S.project.settings.grouping;
         const rank = (GROUP_NAMES[g] || 'group').toLowerCase();
+        const src = g === 'source' && item.key.startsWith('source:') ? S.project.sources.find((x) => `source:${x.id}` === item.key) : null;
         return el('div', { class: 'group-head' + (g === 'genus' && item.label !== 'Unclassified' ? ' italic' : '') },
           el('small', { text: GROUP_NAMES[g] || '' }), el('span', { class: 'name', text: item.label }),
+          src ? el('label', { class: 'group-faves' }, 'Min. favorites ', sourceFavesInput(src, () => renderOrganize(true))) : null,
           el('button', {
             type: 'button', class: 'group-remove', text: '✕',
             title: `Remove every observation in this ${rank} from the project`, 'aria-label': `Remove ${rank} ${item.label}`,
@@ -2060,7 +2100,7 @@
     $('#btn-notes-all').hidden = !Notes.claudeOn || c.images === 0;
     Notes.updatePicks(); // a selection made earlier stays
     previewRenderer = chunkRender(grid, $('#preview-sentinel'), plan.slides, (spec, i) => {
-      const wrap = el('div', { class: 'pslide' + (spec.kind === 'image' ? ' draggable' : ''), dataset: spec.kind === 'image' ? { obs: String(spec.observation_id) } : {} },
+      const wrap = el('div', { class: 'pslide' + (spec.kind === 'image' ? ' draggable' : ''), dataset: spec.kind === 'image' ? { obs: String(spec.observation_id), photo: String(spec.photo_id) } : {} },
         el('span', { class: 'num', text: String(i + 1) }), slideNode(spec, plan.background));
       if (spec.kind === 'image') {
         wrap.draggable = true;
@@ -2072,22 +2112,27 @@
   }
 
   (() => {
+    // Drop a photo slide on another observation's slide to move the whole
+    // observation, or on a slide of its own observation to change the order of
+    // that observation's photos (the same photo_order the cards change).
     const grid = $('#preview-grid');
-    let dragObs = null;
+    let drag = null; // {obs, photo} while a slide is dragged
     let marked = null;
     const clear = () => { if (marked) marked.classList.remove('drop-before', 'drop-after'); marked = null; };
+    const isDragged = (w) => Number(w.dataset.obs) === drag.obs && Number(w.dataset.photo) === drag.photo;
     grid.addEventListener('dragstart', (e) => {
       const w = e.target.closest('.pslide.draggable');
       if (!w) return;
-      dragObs = Number(w.dataset.obs);
-      $$(`.pslide[data-obs="${dragObs}"]`, grid).forEach((x) => x.classList.add('dragging'));
+      drag = { obs: Number(w.dataset.obs), photo: Number(w.dataset.photo) };
+      w.classList.add('dragging');
+      $$(`.pslide[data-obs="${drag.obs}"]`, grid).forEach((x) => { if (x !== w) x.classList.add('drag-sibling'); });
       e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', String(dragObs));
+      e.dataTransfer.setData('text/plain', String(drag.obs));
     });
     grid.addEventListener('dragover', (e) => {
-      if (dragObs === null) return;
+      if (drag === null) return;
       const w = e.target.closest('.pslide.draggable');
-      if (!w || Number(w.dataset.obs) === dragObs) { clear(); return; }
+      if (!w || isDragged(w)) { clear(); return; }
       e.preventDefault();
       const r = w.getBoundingClientRect();
       const after = e.clientX > r.left + r.width / 2;
@@ -2097,19 +2142,28 @@
       w.classList.toggle('drop-before', !after);
     });
     grid.addEventListener('drop', (e) => {
-      if (dragObs === null || !marked) return;
+      if (drag === null || !marked) return;
       e.preventDefault();
       const target = Number(marked.dataset.obs);
+      const targetPhoto = Number(marked.dataset.photo);
       const after = marked.classList.contains('drop-after');
+      const { obs, photo } = drag;
       clear();
-      moveObservation(dragObs, target, after);
-      dragObs = null;
+      drag = null;
+      if (target === obs) {
+        const rest = orderedPhotos(obs).map((p) => p.id).filter((x) => x !== photo);
+        const at = rest.indexOf(targetPhoto);
+        if (at < 0) return;
+        movePhoto(obs, photo, at + (after ? 1 : 0));
+      } else {
+        moveObservation(obs, target, after);
+      }
       renderPreview(true);
     });
     grid.addEventListener('dragend', () => {
       clear();
-      $$('.pslide.dragging', grid).forEach((x) => x.classList.remove('dragging'));
-      dragObs = null;
+      $$('.pslide.dragging, .pslide.drag-sibling', grid).forEach((x) => x.classList.remove('dragging', 'drag-sibling'));
+      drag = null;
     });
   })();
 

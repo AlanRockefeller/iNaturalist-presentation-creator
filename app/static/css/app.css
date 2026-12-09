@@ -175,6 +175,10 @@ html.dark .badge.rare { background: #5c4a22; color: var(--text); }
 .group-head { font-family: var(--serif); font-size: 1.45rem; font-weight: 600; margin: 14px 2px 0; padding-bottom: 4px; border-bottom: 2px solid var(--journal-gold); display: flex; align-items: baseline; gap: 10px; }
 .group-head small { font-family: var(--sans); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-mute); font-weight: 600; }
 .group-head.italic span.name { font-style: italic; }
+.source-item .faves-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.faves-input[type=number] { width: 6em; min-height: 30px; padding: 3px 8px; }
+.group-head .group-faves { margin-left: auto; align-self: center; display: flex; align-items: center; gap: 6px; font-family: var(--sans); font-size: .78rem; font-weight: 600; font-style: normal; color: var(--text-mute); }
+.group-head .group-faves + .group-remove { margin-left: 0; }
 .group-head .group-remove { margin-left: auto; align-self: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--danger); font: 700 1.05rem/1 var(--sans); font-style: normal; cursor: pointer; }
 .group-head .group-remove:hover, .group-head .group-remove:focus-visible { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 
@@ -292,6 +296,7 @@ html.dark .chip.warn { background: #4a241c; color: #ffb4a4; border-color: #7a3a2
 .slide .d-name.italic { font-style: italic; }
 .pslide.draggable { cursor: grab; }
 .pslide.dragging { opacity: .4; }
+.pslide.drag-sibling { opacity: .75; }
 .pslide.drop-before .slide { box-shadow: -4px 0 0 var(--journal-gold); }
 .pslide.drop-after .slide { box-shadow: 4px 0 0 var(--journal-gold); }
 .warnings { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }

@@ -203,11 +203,22 @@ def insert_sorted(
     return result
 
 
+def min_faves_for(state: ObservationState, project: Project) -> int:
+    """The minimum favorites an observation needs: the lowest among the enabled
+    sources that found it, each using its own min_faves or else the project's.
+    With no such source, the project's setting."""
+    default = project.settings.min_faves
+    ids = set(state.source_ids)
+    found = [s.min_faves if s.min_faves is not None else default
+             for s in project.sources if s.enabled and s.id in ids]
+    return min(found) if found else default
+
+
 def passes_filters(obs: dict | None, state: ObservationState, project: Project) -> bool:
     """Whether an observation can contribute slides (ignoring photo selection)."""
     if obs is None or state.status != "active":
         return False
-    if int(obs.get("faves_count") or 0) < project.settings.min_faves:
+    if int(obs.get("faves_count") or 0) < min_faves_for(state, project):
         return False
     if state.source_ids:
         enabled = {s.id for s in project.sources if s.enabled}

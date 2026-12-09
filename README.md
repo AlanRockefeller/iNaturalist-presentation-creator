@@ -47,7 +47,7 @@ small JSON project file; the server holds only short-lived temporary data.
    add more slides. ↺ / ↻ on a photo (or R / Shift+R in the viewer) rotates it on
    its slide. Sort (taxonomic, favorites, observation date, month of the year (which turns grouping off), date added, name,
    iNaturalist order, random), group (kingdom … genus, or source), filter by minimum
-   favorites, drag to reorder, edit the name or any annotation line. Click a photo
+   favorites (for the whole project, or per source), drag to reorder, edit the name or any annotation line. Click a photo
    to inspect it at 1024 px, zooming to the full-resolution original only when
    needed. **More photos…** pulls in more observations of a species already in
    the project: your own from anywhere (**More of mine** on a card) or other
@@ -57,7 +57,9 @@ small JSON project file; the server holds only short-lived temporary data.
    (any loaded photo), black or white background, annotation lines, divider slides,
    speaker notes.
 4. **Preview**: the actual slide sequence as 16:9 thumbnails, including title,
-   dividers and annotations. Dragging a photo slide moves its whole observation.
+   dividers and annotations. Dragging a photo slide onto another observation
+   moves its whole observation; dropping it among its own observation's slides
+   changes their order.
    Each photo slide has a **Notes** button for its presenter notes, which Claude
    can write, for one slide or all of them (see [Presenter notes](#presenter-notes)).
 5. **Generate**: the server downloads the full-quality photos, builds the deck with
@@ -235,7 +237,7 @@ kB. Photos and full iNaturalist metadata are **not** embedded.
 ```json
 {
   "format": "dikarya-presentation",
-  "schema_version": 8,
+  "schema_version": 9,
   "saved_at": "2026-10-06T03:40:00Z",
   "app_version": "1.0.0",
   "sources": [
@@ -247,7 +249,7 @@ kB. Photos and full iNaturalist metadata are **not** embedded.
      "input": "https://www.inaturalist.org/observations?place_id=6924&taxon_id=47170",
      "username": null,
      "url": "https://www.inaturalist.org/observations?place_id=6924&taxon_id=47170",
-     "label": "Costa Rica", "enabled": true},
+     "label": "Costa Rica", "enabled": true, "min_faves": 2},
     {"id": "s9a8b7c6d5e4", "type": "related", "input": "", "username": null,
      "url": "https://www.inaturalist.org/observations?not_user_id=alan_rockefeller&order=desc&order_by=votes&photo_license=cc0,cc-by,cc-by-sa,cc-by-nd&popular=true&quality_grade=research&taxon_id=47692,118289",
      "label": "Other people's photos", "enabled": true,
@@ -321,13 +323,18 @@ kB. Photos and full iNaturalist metadata are **not** embedded.
   fetched again on each load. `annotations.rarity`, `overrides.rarity`,
   `show_lines.rarity`, the `rarity` sort and `settings.about_slide` go with it.
   Added in schema 8.
+- `min_faves` on a source: the minimum favorites for the observations it found,
+  set on the Sources step or in its group heading when grouping by source.
+  `null` (or missing) uses `settings.min_faves`. An observation found by several
+  enabled sources needs the lowest of their minimums (`min_faves_for()` in
+  `sorting.py`). Added in schema 9.
 - **Validation** (`project.load_project`): wrong `format`, missing or non-integer
   `schema_version`, a newer schema than the server supports, out-of-range values,
   oversized lists, duplicate source ids, and source URLs that fail the same
   parser as new input are all rejected with a readable message. Unknown keys are
   ignored. Inconsistent `order`/duplicate observations are normalized.
 - **Schema versions**: `_migrate()` in `app/project.py` upgrades older files one
-  version at a time (currently 1 to 8). Bump `SCHEMA_VERSION` in `app/models.py`
+  version at a time (currently 1 to 9). Bump `SCHEMA_VERSION` in `app/models.py`
   and add a step there when the format or its meaning changes.
 - **Limits that keep a file loadable**: at most 200 photos are remembered per
   observation (iNaturalist photos past that are not offered) and the newest
