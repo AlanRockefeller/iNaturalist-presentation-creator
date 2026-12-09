@@ -1,6 +1,6 @@
 from app.models import AnnotationOverrides
 from app.project import add_observations
-from app.sorting import group_of, insert_sorted, passes_filters, sort_ids
+from app.sorting import group_of, insert_sorted, min_faves_for, passes_filters, sort_ids
 from tests.conftest import make_obs
 from tests.helpers import norm, project, source
 
@@ -48,6 +48,32 @@ def test_date_sorts_and_missing_dates_last():
     pr = proj()
     assert sort_ids(pr.order, OBS, pr, "observed_on", "asc") == [5, 2, 1, 6, 3, 4]
     assert sort_ids(pr.order, OBS, pr, "created_at", "asc") == [3, 1, 2, 4, 5, 6]
+    # Descending too: no date is still last, not first.
+    assert sort_ids(pr.order, OBS, pr, "observed_on", "desc") == [3, 6, 1, 2, 5, 4]
+
+
+def test_rarity_without_counts_last_in_both_directions():
+    obs = norm(make_obs(1, 47702), make_obs(2, 47692), make_obs(3, 47602))
+    obs[1]["rare"] = {"world": 40}
+    obs[3]["rare"] = {"world": 7}
+    pr = proj()
+    assert sort_ids([1, 2, 3], obs, pr, "rarity", "asc") == [3, 1, 2]
+    assert sort_ids([1, 2, 3], obs, pr, "rarity", "desc") == [1, 3, 2]
+
+
+def test_month_sort_ignores_the_year():
+    pr = proj()
+    # January, February, March, May 2024, November 2025, then no date.
+    assert sort_ids(pr.order, OBS, pr, "month", "asc") == [1, 6, 3, 5, 2, 4]
+    obs = norm(
+        make_obs(1, 47702, observed_on="2026-10-20"),
+        make_obs(2, 47692, observed_on="2024-10-03"),
+        make_obs(3, 47602, observed_on="2025-10-03"),
+        make_obs(4, 47693, observed_on="2027-10-02"),  # earlier day, later year
+    )
+    assert sort_ids([1, 2, 3, 4], obs, pr, "month") == [4, 2, 3, 1]
+    # Descending: December first, and no date still last.
+    assert sort_ids(pr.order, OBS, pr, "month", "desc") == [2, 5, 3, 6, 1, 4]
 
 
 def test_original_order_and_random():
@@ -84,6 +110,37 @@ def test_min_favorites_filter():
     pr = proj(min_faves=0)
     st = {s.id: s for s in pr.observations}
     assert all(passes_filters(OBS[i], st[i], pr) for i in pr.order)
+
+
+def _with_sources(pr, a=None, b=None, b_enabled=True, both=()):
+    """Set each source's min_faves; observations in `both` are found by a and b, the rest by a."""
+    srcs = [pr.sources[0].model_copy(update={"min_faves": a}),
+            pr.sources[1].model_copy(update={"min_faves": b, "enabled": b_enabled})]
+    states = [s.model_copy(update={"source_ids": ["a", "b"] if s.id in both else ["a"]}) for s in pr.observations]
+    return pr.model_copy(update={"sources": srcs, "observations": states})
+
+
+def _kept(pr):
+    st = {s.id: s for s in pr.observations}
+    return [i for i in pr.order if passes_filters(OBS[i], st[i], pr)]
+
+
+def test_source_min_favorites_overrides_the_project_setting():
+    # faves: 1->3, 2->17, 3->0, 4->5, 5->17, 6->1
+    assert _kept(_with_sources(proj(min_faves=0), a=5)) == [2, 4, 5]
+    assert _kept(_with_sources(proj(min_faves=5), a=0)) == [1, 2, 3, 4, 5, 6]
+    # None falls back to the project setting
+    assert _kept(_with_sources(proj(min_faves=5), a=None)) == [2, 4, 5]
+    st = {s.id: s for s in proj().observations}
+    assert min_faves_for(st[1], _with_sources(proj(min_faves=4), a=None)) == 4
+
+
+def test_observation_in_two_sources_uses_the_lower_minimum():
+    pr = _with_sources(proj(), a=10, b=2, both=(1, 6))
+    assert _kept(pr) == [1, 2, 5]  # 1 (3 faves) passes through b; 6 (1 fave) fails both
+    # A disabled source's minimum does not count
+    pr = _with_sources(proj(), a=10, b=0, b_enabled=False, both=(1, 6))
+    assert _kept(pr) == [2, 5]
 
 
 def test_unavailable_placeholders_sort_last():

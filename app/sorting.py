@@ -70,6 +70,10 @@ def group_of(obs: dict | None, state: ObservationState | None, grouping: str, pr
     return (path, label)
 
 
+# Keys whose _inner_key() starts with 1 when the observation has no value.
+_MISSING_LAST = {"observed_on", "created_at", "month", "rarity"}
+
+
 def _inner_key(key: str, obs: dict, state: ObservationState | None, original_index: dict[int, tuple]):
     if key == "taxonomic":
         return taxonomic_key(obs, state)
@@ -77,6 +81,14 @@ def _inner_key(key: str, obs: dict, state: ObservationState | None, original_ind
         return (int(obs.get("faves_count") or 0),)
     if key == "observed_on":
         return _text_key(obs.get("observed_on"))
+    if key == "month":
+        # Month of the year, whatever the year (January first), then day and
+        # year; observations without a date after them.
+        date = obs.get("observed_on")
+        if not date:
+            return (1, 0, 0, 0)
+        year, month, day = (int(part) for part in date.split("-"))
+        return (0, month, day, year)
     if key == "created_at":
         return _text_key(obs.get("created_at"))
     if key == "name":
@@ -136,11 +148,19 @@ def sort_ids(
         else:
             # Ties fall back to taxonomic order; reverse=True keeps the sort stable.
             members.sort(key=lambda i: taxonomic_key(obs_map[i], states.get(i)))
+            no_value: list[int] = []
+            if key in _MISSING_LAST:
+                # Observations without the value go last in either direction,
+                # in taxonomic order; reversing the key would put them first.
+                missing_value = {i for i in members if _inner_key(key, obs_map[i], states.get(i), original_index)[0]}
+                no_value = [i for i in members if i in missing_value]
+                members = [i for i in members if i not in missing_value]
             if key != "taxonomic" or direction == "desc":
                 members.sort(
                     key=lambda i: _inner_key(key, obs_map[i], states.get(i), original_index),
                     reverse=direction == "desc",
                 )
+            members += no_value
         out.extend(members)
     return out + missing
 
@@ -183,11 +203,22 @@ def insert_sorted(
     return result
 
 
+def min_faves_for(state: ObservationState, project: Project) -> int:
+    """The minimum favorites an observation needs: the lowest among the enabled
+    sources that found it, each using its own min_faves or else the project's.
+    With no such source, the project's setting."""
+    default = project.settings.min_faves
+    ids = set(state.source_ids)
+    found = [s.min_faves if s.min_faves is not None else default
+             for s in project.sources if s.enabled and s.id in ids]
+    return min(found) if found else default
+
+
 def passes_filters(obs: dict | None, state: ObservationState, project: Project) -> bool:
     """Whether an observation can contribute slides (ignoring photo selection)."""
     if obs is None or state.status != "active":
         return False
-    if int(obs.get("faves_count") or 0) < project.settings.min_faves:
+    if int(obs.get("faves_count") or 0) < min_faves_for(state, project):
         return False
     if state.source_ids:
         enabled = {s.id for s in project.sources if s.enabled}
