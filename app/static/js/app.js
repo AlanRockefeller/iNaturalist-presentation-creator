@@ -2243,8 +2243,9 @@
     } else if (spec.kind === 'composite') {
       // The cells come from the plan (app/composite.py), as fractions of the slide.
       for (const p of spec.photos) {
-        const cell = el('div', { class: 'cell' + (spec.frame !== 'none' ? ` frame-${spec.frame}` : '') },
-          el('img', { class: `photo ${rotClass(p.rotation)}`, src: photoSize(p.url, 'medium'), loading: 'lazy', decoding: 'async', alt: '' }));
+        const img = el('img', { class: `photo ${rotClass(p.rotation)}`, src: photoSize(p.url, 'medium'), loading: 'lazy', decoding: 'async', alt: '' });
+        img.addEventListener('load', () => fitInCell(img, p), { once: true });
+        const cell = el('div', { class: 'cell' + (spec.frame !== 'none' ? ` frame-${spec.frame}` : '') }, img);
         cell.style.left = `${p.cell.x * 100}%`;
         cell.style.top = `${p.cell.y * 100}%`;
         cell.style.width = `${p.cell.w * 100}%`;
@@ -2252,7 +2253,12 @@
         slide.append(cell);
       }
       if (spec.lines.length) {
-        slide.append(el('div', { class: 'ann wide' }, spec.lines.map((l) => el('div', { class: l.size >= 28 ? 'l28' : 'l18', text: l.text }))));
+        // Sizes come from the plan: a very long caption is made smaller there.
+        slide.append(el('div', { class: 'ann wide' }, spec.lines.map((l) => {
+          const line = el('div', { class: l.italic ? 'l28' : 'l18', text: l.text });
+          line.style.fontSize = `calc(${l.size} / 540 * 100cqh)`;
+          return line;
+        })));
       }
     } else {
       slide.append(el('img', { class: `photo ${rotClass(spec.rotation)}`, src: photoSize(spec.url, 'medium'), loading: 'lazy', decoding: 'async', alt: '' }));
@@ -2261,6 +2267,22 @@
       }
     }
     return slide;
+  }
+
+  // Size a composite photo's element to the photo itself, fitted in its cell
+  // as the deck does, so a frame hugs the photo even when iNaturalist gave no
+  // size and the cell has another shape. Cell units (cqw, cqh): the cell is a
+  // size container.
+  function fitInCell(img, p) {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const turned = p.rotation === 90 || p.rotation === 270;
+    const a = turned ? img.naturalHeight / img.naturalWidth : img.naturalWidth / img.naturalHeight;
+    const c = (p.cell.w * 16) / (p.cell.h * 9); // the cell's shape on a 16:9 slide
+    const fw = a > c ? 1 : a / c; // shown width and height, as fractions of the cell
+    const fh = a > c ? c / a : 1;
+    const w = turned ? `${fh * 100}cqh` : `${fw * 100}cqw`; // the element before it is turned
+    const h = turned ? `${fw * 100}cqw` : `${fh * 100}cqh`;
+    Object.assign(img.style, { inset: 'auto', width: w, height: h, left: `calc(50cqw - ${w} / 2)`, top: `calc(50cqh - ${h} / 2)` });
   }
 
   async function renderPreview(keepCount = false) {

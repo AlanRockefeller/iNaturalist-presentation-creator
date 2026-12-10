@@ -28,6 +28,9 @@ LINE_SPACING = 1.2
 BAND_TOP_IN = 0.12     # space between the photos and the caption
 BAND_BOTTOM_IN = 0.22  # the caption's bottom margin, as on single-photo slides
 MAX_PHOTOS = 9
+CAPTION_W_IN = SLIDE_W_IN - 2 * 0.30  # the caption box: the slide less its side margins
+CHAR_EM = 0.55     # average character width in ems, on the safe side
+MAX_BAND_IN = 0.4 * SLIDE_H_IN  # the photos keep at least 60% of the slide
 EVENNESS = 0.5  # how much uneven rows are penalised (0 = largest total area only)
 
 
@@ -58,12 +61,36 @@ def chunks(items: list, max_per_slide: int) -> list[list]:
     return out
 
 
+def wrapped_lines(text: str, size: float, width_in: float = CAPTION_W_IN) -> int:
+    """How many lines a caption line takes when wrapped at the caption width.
+    An estimate on the safe side: Calibri averages under half an em a character."""
+    per_line = max(1, int(width_in * 72 / (size * CHAR_EM)))
+    return max(1, -(-len(text or "") // per_line))
+
+
 def band_height(lines: list[dict]) -> float:
-    """Height of the caption band in inches (0 without lines)."""
+    """Height of the caption band in inches (0 without lines), counting the
+    lines a long caption wraps onto."""
     if not lines:
         return 0.0
-    text = sum(float(line.get("size") or 18) * LINE_SPACING / 72 for line in lines)
+    text = 0.0
+    for line in lines:
+        size = float(line.get("size") or 18)
+        text += wrapped_lines(line.get("text", ""), size) * size * LINE_SPACING / 72
     return BAND_TOP_IN + text + BAND_BOTTOM_IN
+
+
+def fit_caption(lines: list[dict]) -> list[dict]:
+    """The lines, with smaller text if needed so the band stays within
+    MAX_BAND_IN: a very long caption shrinks rather than covering the photos."""
+    scale = 1.0
+    while scale > 0.4 and band_height(_scaled(lines, scale)) > MAX_BAND_IN:
+        scale -= 0.05
+    return _scaled(lines, scale) if scale < 1.0 else lines
+
+
+def _scaled(lines: list[dict], scale: float) -> list[dict]:
+    return [{**line, "size": round(float(line.get("size") or 18) * scale * 2) / 2} for line in lines]
 
 
 def _splits(n: int):
@@ -122,8 +149,10 @@ def justified_rows(aspects: list[float], box_w: float, box_h: float, gap: float)
 
 def composite_layout(sizes: list[tuple], lines: list[dict], gap: str = "thin") -> dict:
     """The cells for photos of the given (width, height) sizes, turned as they
-    will be shown, and the caption band. Everything as fractions of the slide."""
+    will be shown, and the caption band, as fractions of the slide; and the
+    caption lines, made smaller if they would not fit the band."""
     g = GAPS_IN.get(gap, GAPS_IN["thin"])
+    lines = fit_caption(lines)
     band = band_height(lines)
     margin = g
     box_w = SLIDE_W_IN - 2 * margin
@@ -133,4 +162,5 @@ def composite_layout(sizes: list[tuple], lines: list[dict], gap: str = "thin") -
         "cells": [{"x": (margin + x) / SLIDE_W_IN, "y": (margin + y) / SLIDE_H_IN,
                    "w": w / SLIDE_W_IN, "h": h / SLIDE_H_IN} for x, y, w, h in cells],
         "band": band / SLIDE_H_IN,
+        "lines": lines,
     }

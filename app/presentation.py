@@ -290,7 +290,7 @@ def build_slide_plan(project: Project, workspace_obs: dict[int, dict], max_image
                                for q, cell in zip(part, layout["cells"])],
                     "band": layout["band"],
                     "frame": comp.frame,
-                    "lines": lines,
+                    "lines": layout["lines"],
                     "notes": _speaker_notes(obs, st, [q["photo"] for q in part], settings, info),
                 })
                 composite_count += 1

@@ -4,7 +4,8 @@ import pytest
 from pptx import Presentation
 
 from app.composite import (
-    DEFAULT_ASPECT, SLIDE_H_IN, SLIDE_W_IN, aspect, band_height, chunks, composite_layout, justified_rows,
+    DEFAULT_ASPECT, MAX_BAND_IN, SLIDE_H_IN, SLIDE_W_IN, aspect, band_height, chunks, composite_layout,
+    justified_rows, wrapped_lines,
 )
 from app.models import AnnotationSettings, CompositeSettings
 from app.presentation import build_slide_plan, write_pptx
@@ -74,6 +75,22 @@ def test_layout_leaves_the_caption_band_free():
         assert c["x"] >= 0 and c["x"] + c["w"] <= 1 + 1e-9
         assert abs((c["w"] * SLIDE_W_IN) / (c["h"] * SLIDE_H_IN) - [4 / 3, 2 / 3, 1][lay["cells"].index(c)]) < 1e-9
     assert composite_layout([(1, 1), (1, 1)], [], "none")["band"] == 0
+
+
+def test_long_captions_get_a_taller_band_then_smaller_text():
+    long = [{"field": "location", "text": "word " * 40, "italic": False, "size": 18}]
+    assert wrapped_lines("word " * 40, 18) >= 2
+    assert band_height(long) > band_height([{**long[0], "text": "short"}])
+    lay = composite_layout([(1, 1), (1, 1)], long, "thin")
+    assert lay["lines"] == long  # fits as it is
+    huge = [{"field": f, "text": "x" * 300, "italic": f == "scientific", "size": 28 if f == "scientific" else 18}
+            for f in ("scientific", "common_name", "date", "location", "observer", "rarity")]
+    lay = composite_layout([(1, 1), (1, 1)], huge, "thin")
+    assert lay["band"] * SLIDE_H_IN <= MAX_BAND_IN + 1e-9
+    assert all(a["size"] < b["size"] for a, b in zip(lay["lines"], huge))
+    assert band_height(lay["lines"]) <= MAX_BAND_IN + 1e-9
+    for c in lay["cells"]:
+        assert c["y"] + c["h"] <= 1 - lay["band"] + 1e-9
 
 
 # ---------------------------------------------------------------- plan
