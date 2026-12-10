@@ -92,7 +92,7 @@ def test_saved_project_refresh_finds_new_and_unavailable(app_client, fake):
     project = _new_project(tc, _source(tc, "https://www.inaturalist.org/observations?taxon_id=47170", "a", username="alice"), _source(tc, URL_B, "b"))
     first = _load(tc, project)
     saved = tc.post("/api/project/export", json={"project": first["project"]}).json()
-    assert saved["format"] == "dikarya-presentation" and saved["schema_version"] == 9
+    assert saved["format"] == "dikarya-presentation" and saved["schema_version"] == 10
     text = json.dumps(saved)
     assert "square.jpg" not in text and "faves_count" not in text
 

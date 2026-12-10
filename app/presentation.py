@@ -7,7 +7,9 @@ sequence.
 Generation rules:
 * 16:9 widescreen (13.333 x 7.5 in).
 * Image slides never crop: the photo is scaled to fit and centred; the rest of
-  the slide shows the chosen background (black or white).
+  the slide shows the chosen background (black or white). Composite slides
+  (several photos of one observation, see composite.py) fit each photo in its
+  own cell the same way.
 * Photos stay picture objects; text stays editable text boxes.
 * The title slide is the only slide where a photo is cropped (full bleed,
   darkened and desaturated for legibility).
@@ -37,6 +39,7 @@ from pptx.oxml.ns import qn
 from pptx.parts.image import ImagePart
 from pptx.util import Emu, Pt
 
+from .composite import chunks, composite_layout
 from .models import ObservationState, Project
 from .project import is_own, observer_enabled, own_logins
 from .sorting import GROUP_LABELS, effective_name, group_of, passes_filters
@@ -218,7 +221,9 @@ def build_slide_plan(project: Project, workspace_obs: dict[int, dict], max_image
     current_group = None
     ranks = rare_ranks(project, workspace_obs)
     rare_sources_used: dict[str, str] = {}  # source id -> when its counts were taken
-    image_count = 0
+    comp = settings.composite
+    image_count = 0  # photos placed on slides (a photo on a composite and its own slide counts twice)
+    composite_count = 0
     divider_count = 0
     unavailable_obs = 0
     unavailable_photos = 0
@@ -266,23 +271,40 @@ def build_slide_plan(project: Project, workspace_obs: dict[int, dict], max_image
         if info:
             rare_sources_used.setdefault(info["source"], info.get("counted_at") or "")
         observations_used += 1
+        placed = []
         for p in photos:
             rotation = st.rotations.get(p["id"], 0)
             width, height = p.get("width"), p.get("height")
             if rotation in (90, 270):
                 width, height = height, width
-            slides.append({
-                "kind": "image",
-                "observation_id": oid,
-                "photo_id": p["id"],
-                "url": p["url"],
-                "rotation": rotation,
-                "width": width,
-                "height": height,
-                "lines": lines,
-                "notes": _speaker_notes(obs, st, p, settings, info),
-            })
-            image_count += 1
+            placed.append({"photo_id": p["id"], "url": p["url"], "rotation": rotation,
+                           "width": width, "height": height, "photo": p})
+        mode = st.layout or comp.mode
+        if len(placed) > 1 and mode != "separate":
+            for part in chunks(placed, comp.max_per_slide):
+                layout = composite_layout([(q["width"], q["height"]) for q in part], lines, comp.gap)
+                slides.append({
+                    "kind": "composite",
+                    "observation_id": oid,
+                    "photos": [{k: v for k, v in q.items() if k != "photo"} | {"cell": cell}
+                               for q, cell in zip(part, layout["cells"])],
+                    "band": layout["band"],
+                    "frame": comp.frame,
+                    "lines": lines,
+                    "notes": _speaker_notes(obs, st, [q["photo"] for q in part], settings, info),
+                })
+                composite_count += 1
+                image_count += len(part)
+        if len(placed) == 1 or mode != "composite":
+            for q in placed:
+                slides.append({
+                    "kind": "image",
+                    "observation_id": oid,
+                    **{k: v for k, v in q.items() if k != "photo"},
+                    "lines": lines,
+                    "notes": _speaker_notes(obs, st, [q["photo"]], settings, info),
+                })
+                image_count += 1
 
     about = 0
     if settings.about_slide and rare_sources_used:
@@ -294,12 +316,12 @@ def build_slide_plan(project: Project, workspace_obs: dict[int, dict], max_image
     if unavailable_photos:
         warnings.append(f"{unavailable_photos} selected photo(s) were deleted from iNaturalist and are skipped.")
     if max_image_slides is not None and image_count > max_image_slides:
-        warnings.append(f"This presentation has {image_count:,} photo slides; the limit is {max_image_slides:,}.")
+        warnings.append(f"This presentation places {image_count:,} photos; the limit is {max_image_slides:,}.")
     return {
         "slides": slides,
         "counts": {
             "total": len(slides), "title": 1, "dividers": divider_count, "images": image_count,
-            "observations": observations_used, "about": about,
+            "composites": composite_count, "observations": observations_used, "about": about,
         },
         "warnings": warnings,
         "background": settings.background,
@@ -324,9 +346,10 @@ def _about_lines(project: Project, used: dict[str, str]) -> list[str]:
     return lines
 
 
-def _speaker_notes(obs: dict, st: ObservationState, photo: dict, settings, rare: dict | None = None) -> str:
+def _speaker_notes(obs: dict, st: ObservationState, photos: list[dict], settings, rare: dict | None = None) -> str:
     """The slide's notes: the name and common name, then the presenter notes,
-    then the iNaturalist link and photo credit. ``speaker_notes`` controls the
+    then the iNaturalist link and the credit of each photo on the slide (each
+    different credit once). ``speaker_notes`` controls the
     name, link and credit; ``presenter_notes`` the observation's own notes.
     A blank line separates the presenter notes from the rest."""
     head, tail = [], []
@@ -337,7 +360,7 @@ def _speaker_notes(obs: dict, st: ObservationState, photo: dict, settings, rare:
             when = format_date(rare.get("counted_at"))
             head.append(f"{world:,} observation{'' if world == 1 else 's'} on iNaturalist worldwide"
                         + (f" as of {when}" if when else "") + f"; {local:,} of them in this search.")
-        tail = [obs.get("uri") or "", photo.get("attribution") or ""]
+        tail = [obs.get("uri") or "", *dict.fromkeys(p.get("attribution") or "" for p in photos)]
     head, tail = [b for b in head if b], [b for b in tail if b]
     own = [line for line in (st.notes or "").split("\n") if line.strip()] if settings.presenter_notes else []
     lines = head
@@ -461,6 +484,20 @@ def _add_para(tf, first: bool, text: str, size: int, italic=False, bold=False, c
     return para
 
 
+def _frame(pic, color: str) -> None:
+    """A thin border and a soft shadow around a composite's photo."""
+    spPr = pic.spPr  # the <p:pic> element (xfrm, prstGeom): ln and effectLst follow, in that order
+    ln = etree.SubElement(spPr, qn("a:ln"), {"w": str(Pt(2))})
+    fill = etree.SubElement(ln, qn("a:solidFill"))
+    etree.SubElement(fill, qn("a:srgbClr"), {"val": "FFFFFF" if color == "white" else "000000"})
+    effect = etree.SubElement(spPr, qn("a:effectLst"))
+    shadow = etree.SubElement(effect, qn("a:outerShdw"), {
+        "blurRad": "76200", "dist": "25400", "dir": "2700000", "algn": "tl", "rotWithShape": "0",
+    })
+    clr = etree.SubElement(shadow, qn("a:srgbClr"), {"val": "000000"})
+    etree.SubElement(clr, qn("a:alpha"), {"val": "45000"})
+
+
 def fit_rect(img_w: int, img_h: int, box_w: int = int(SLIDE_W), box_h: int = int(SLIDE_H)) -> tuple[int, int, int, int]:
     """Largest (left, top, width, height) with the image's aspect ratio inside the
     box, centred. Never crops."""
@@ -550,29 +587,64 @@ class DeckWriter:
         _add_para(tf, True, text, 54, italic=italic, color=color, font=TITLE_FONT, align=PP_ALIGN.CENTER)
         return slide
 
-    def add_image(self, prepared, lines: list[dict], notes: str = "", rotation: int = 0):
-        slide = self._new_slide()
+    def _fitted_picture(self, slide, prepared, rotation: int, box=(0, 0, int(SLIDE_W), int(SLIDE_H))):
+        """The photo as large as fits in ``box`` (left, top, width, height),
+        centred, never cropped, turned by ``rotation`` degrees."""
+        bl, bt, bw, bh = box
         rotation %= 360
         if rotation in (90, 270):
             # Fit the turned photo, then size the frame as the unturned photo:
             # PowerPoint rotates a picture about its centre.
-            left, top, w, h = fit_rect(prepared.height, prepared.width)
+            left, top, w, h = fit_rect(prepared.height, prepared.width, bw, bh)
             cx, cy = left + w // 2, top + h // 2
             left, top, w, h = cx - h // 2, cy - w // 2, h, w
         else:
-            left, top, w, h = fit_rect(prepared.width, prepared.height)
-        pic = self._picture(slide, prepared.path, prepared.content_type, prepared.ext, left, top, w, h)
+            left, top, w, h = fit_rect(prepared.width, prepared.height, bw, bh)
+        pic = self._picture(slide, prepared.path, prepared.content_type, prepared.ext, bl + left, bt + top, w, h)
         if rotation:
             # Rotating the picture keeps the original bytes; nothing is re-encoded.
             pic.rot = float(rotation)  # the <p:pic> element; same as Picture.rotation
+        return pic
+
+    def _caption(self, slide, lines: list[dict], top: int | None = None, width: int | None = None):
+        """The slide text, bottom-anchored at the bottom margin. ``top``: where
+        the box starts (a composite's caption band); default 40% of the slide up."""
+        if not lines:
+            return
+        color, shadow = _text_colors(self.background)
+        bottom = int(SLIDE_H) - int(MARGIN_Y)
+        box_h = int(SLIDE_H * 0.4) if top is None else max(bottom - top, 1)
+        box_w = width or int(SLIDE_W * 0.8)
+        box, tf = _textbox(slide, MARGIN_X, bottom - box_h, box_w, box_h, MSO_ANCHOR.BOTTOM)
+        box.name = "Annotation"
+        for i, line in enumerate(lines):
+            _add_para(tf, i == 0, line["text"], line["size"], italic=line["italic"], color=color, shadow=shadow)
+
+    def add_image(self, prepared, lines: list[dict], notes: str = "", rotation: int = 0):
+        slide = self._new_slide()
+        self._fitted_picture(slide, prepared, rotation)
+        self._caption(slide, lines)
+        if notes:
+            slide.notes_slide.notes_text_frame.text = notes
+        return slide
+
+    def add_composite(self, photos: list[tuple], band: float, lines: list[dict], notes: str = "",
+                      frame: str = "none"):
+        """Several photos on one slide. ``photos``: (PreparedImage, rotation,
+        cell) with the cell as fractions of the slide (see composite.py); each
+        photo is fitted inside its cell, so nothing is cropped. The caption sits
+        in the band below the photos."""
+        slide = self._new_slide()
+        sw, sh = int(SLIDE_W), int(SLIDE_H)
+        for prepared, rotation, cell in photos:
+            left, top = int(round(cell["x"] * sw)), int(round(cell["y"] * sh))
+            right, bottom = int(round((cell["x"] + cell["w"]) * sw)), int(round((cell["y"] + cell["h"]) * sh))
+            pic = self._fitted_picture(slide, prepared, rotation, (left, top, max(right - left, 1), max(bottom - top, 1)))
+            if frame in ("white", "black"):
+                _frame(pic, frame)
         if lines:
-            color, shadow = _text_colors(self.background)
-            box_w = int(SLIDE_W * 0.8)
-            box_h = int(SLIDE_H * 0.4)
-            box, tf = _textbox(slide, MARGIN_X, int(SLIDE_H) - int(MARGIN_Y) - box_h, box_w, box_h, MSO_ANCHOR.BOTTOM)
-            box.name = "Annotation"
-            for i, line in enumerate(lines):
-                _add_para(tf, i == 0, line["text"], line["size"], italic=line["italic"], color=color, shadow=shadow)
+            band_top = sh - int(round(band * sh))
+            self._caption(slide, lines, top=band_top, width=sw - 2 * int(MARGIN_X))
         if notes:
             slide.notes_slide.notes_text_frame.text = notes
         return slide
@@ -594,8 +666,9 @@ def write_pptx(
     author: str = "",
     save_progress: Callable[[int, int], None] | None = None,
 ) -> dict:
-    """Render a slide plan. ``images`` maps photo id -> PreparedImage; slides
-    whose photo is missing are skipped and counted."""
+    """Render a slide plan. ``images`` maps photo id -> PreparedImage; photos
+    that are missing are skipped and counted (a slide whose photo is missing,
+    or a composite's missing photos)."""
     media_total = [0]
     writer = DeckWriter(
         plan.get("background", "black"),
@@ -620,6 +693,14 @@ def write_pptx(
                 skipped += 1
             else:
                 writer.add_image(prepared, spec.get("lines", []), spec.get("notes", ""), spec.get("rotation", 0))
+        elif kind == "composite":
+            # Photos that could not be read are left out; the rest keep their cells.
+            placed = [(images[p["photo_id"]], p.get("rotation", 0), p["cell"])
+                      for p in spec["photos"] if p["photo_id"] in images]
+            skipped += len(spec["photos"]) - len(placed)
+            if placed:
+                writer.add_composite(placed, spec.get("band", 0), spec.get("lines", []), spec.get("notes", ""),
+                                     spec.get("frame", "none"))
         if progress:
             progress(n, total)
     media_total[0] = writer._media_n

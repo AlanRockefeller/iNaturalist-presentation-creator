@@ -14,7 +14,7 @@ from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 PROJECT_FORMAT = "dikarya-presentation"
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 PROJECT_EXTENSION = ".dikarya-presentation.json"
 
 SortKey = Literal["taxonomic", "favorites", "observed_on", "created_at", "name", "original", "random", "custom",
@@ -189,6 +189,21 @@ class RelatedSettings(_Model):
         return v
 
 
+CompositeMode = Literal["separate", "composite", "composite_then_singles"]
+
+
+class CompositeSettings(_Model):
+    """How an observation with several selected photos is shown (schema 10).
+    "separate": one slide per photo. "composite": the photos share one slide
+    (more than ``max_per_slide`` spill onto further ones). "composite_then_singles":
+    the shared slide, then one slide per photo. See app/composite.py."""
+
+    mode: CompositeMode = "separate"
+    gap: Literal["none", "thin", "wide"] = "thin"
+    frame: Literal["none", "white", "black"] = "none"
+    max_per_slide: int = Field(default=6, ge=2, le=9)
+
+
 class PresentationSettings(_Model):
     title: Text = Field(default="", max_length=200)
     presenter: Text = Field(default="", max_length=200)
@@ -205,6 +220,7 @@ class PresentationSettings(_Model):
     presenter_notes: bool = True
     # An "About these numbers" slide at the end when the deck has rare finds.
     about_slide: bool = True
+    composite: CompositeSettings = Field(default_factory=CompositeSettings)
 
 
 class AnnotationOverrides(_Model):
@@ -240,6 +256,9 @@ class ObservationState(_Model):
     # a changed name can be pointed out. None = no notes.
     notes: Optional[MultilineText] = Field(default=None, max_length=MAX_NOTES_CHARS)
     notes_name: Optional[Text] = Field(default=None, max_length=300)
+    # How this observation's photos are laid out (schema 10). None = the
+    # project's settings.composite.mode.
+    layout: Optional[CompositeMode] = None
 
     @field_validator("source_ids")
     @classmethod
