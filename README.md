@@ -244,7 +244,7 @@ kB. Photos and full iNaturalist metadata are **not** embedded.
 ```json
 {
   "format": "dikarya-presentation",
-  "schema_version": 9,
+  "schema_version": 10,
   "saved_at": "2026-10-06T03:40:00Z",
   "app_version": "1.0.0",
   "sources": [
@@ -271,6 +271,7 @@ kB. Photos and full iNaturalist metadata are **not** embedded.
     "annotations": {"scientific": true, "common_name": false, "date": false,
                     "location": false, "observer": null},
     "speaker_notes": true, "presenter_notes": true,
+    "composite": {"mode": "separate", "gap": "thin", "frame": "none", "max_per_slide": 6},
     "related": {"username": "alan_rockefeller", "buttons": true,
                 "mine": {"per_taxon": 20, "min_faves": 0},
                 "others": {"licenses": ["cc0", "cc-by", "cc-by-sa", "cc-by-nd"],
@@ -279,6 +280,7 @@ kB. Photos and full iNaturalist metadata are **not** embedded.
   "observations": [
     {"id": 123, "selected_photo_ids": [456, 457], "known_photo_ids": [456, 457, 458],
      "rotations": {"457": 90}, "show_lines": {"common_name": true}, "photo_order": [457, 456],
+     "layout": "composite",
      "overrides": {"scientific": "Psilocybe alimapensis nom. prov."},
      "source_ids": ["s1a2b3c4d5e6", "s0f9e8d7c6b5"],
      "last_inat_name": "Psilocybe sp.", "added_at": "2026-10-06T03:30:00Z",
@@ -335,6 +337,14 @@ kB. Photos and full iNaturalist metadata are **not** embedded.
   `null` (or missing) uses `settings.min_faves`. An observation found by several
   enabled sources needs the lowest of their minimums (`min_faves_for()` in
   `sorting.py`). Added in schema 9.
+- `settings.composite`: how an observation with several selected photos is
+  shown. `mode`: `separate` (one slide per photo), `composite` (all on one
+  slide) or `composite_then_singles` (the shared slide, then one per photo);
+  `gap` (`none` | `thin` | `wide`), `frame` (`none` | `white` | `black`, with a
+  soft shadow) and `max_per_slide` (2 to 9; more photos spill onto further
+  shared slides, split evenly). An observation's `layout` (same values; `null`
+  or missing = the setting) overrides `mode`. See
+  [Composite slides](#powerpoint-generation-rules). Added in schema 10.
 - **Validation** (`project.load_project`): wrong `format`, missing or non-integer
   `schema_version`, a newer schema than the server supports, out-of-range values,
   oversized lists, duplicate source ids, and source URLs that fail the same
@@ -383,6 +393,17 @@ first photo of each selected, in default taxonomic order.
 - **Image slides never crop.** Each photo is scaled proportionally to the
   largest size that fits, centred both ways. Unused space shows the background
   (black by default, or white).
+- **Composite slides** (`app/composite.py`): when an observation's layout asks
+  for it, its selected photos share a slide, in their slide order. The photos
+  are split into rows ("justified rows"): every photo in a row has the same
+  height and keeps its aspect ratio, the split that shows them largest (with a
+  mild preference for rows of similar height) is used, and the block is
+  centred. The slide text sits in a band below the photos, never over them.
+  The plan holds each photo's cell, so Preview and the deck agree; when the
+  deck is written each photo is fitted inside its cell again with its real
+  size, so these photos are not cropped either. Speaker notes list the link
+  once and each different photo credit once. An observation with one selected
+  photo always gets an ordinary slide.
 - **Full resolution**: the iNaturalist `original` (typically up to 2048 px) is
   embedded **byte-for-byte**. It is re-encoded (JPEG q95, 4:4:4) only when
   necessary: EXIF rotation (PowerPoint ignores the orientation tag), CMYK, or a

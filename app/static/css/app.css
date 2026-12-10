@@ -218,6 +218,8 @@ html.dark .chip.warn { background: #4a241c; color: #ffb4a4; border-color: #7a3a2
 .obs-actions button, .obs-actions a { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
 .obs-actions button:disabled { color: var(--text-mute); cursor: default; text-decoration: none; }
 .obs-actions .more-photos { font-weight: 600; }
+.obs-actions .layout-menu { font: inherit; padding: 0 2px; height: auto; max-width: 15rem; }
+.composite-opts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
 .ann-edit { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; margin-top: 6px; font-size: .8rem; align-items: center; }
 .ann-edit input[type=text] { min-height: 30px; padding: 4px 8px; font-size: .85rem; }
 .ann-edit .ann-line { display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
@@ -270,6 +272,12 @@ html.dark .chip.warn { background: #4a241c; color: #ffb4a4; border-color: #7a3a2
 .slide .cover.rot-180.focus-bottom { object-position: 50% 20%; }
 .slide.bg-white { background: #fff; color: #111; outline: 1px solid var(--line); }
 .slide .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Composite slides: one cell per photo, placed by app.js from the plan. A cell is
+   its own size container, so the rotation rules above work inside it. */
+.slide .cell { position: absolute; container-type: size; }
+.slide .cell.frame-white img { outline: 1px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
+.slide .cell.frame-black img { outline: 1px solid #000; box-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
+.slide .ann.wide { width: calc(100cqw - 2 * 0.30 / 13.333 * 100cqw); }
 .slide .cover.focus-top { object-position: 50% 20%; }
 .slide .cover.focus-bottom { object-position: 50% 80%; }
 .slide .cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(.55) brightness(.42) blur(.4px); }

@@ -67,6 +67,10 @@ def _migrate(data: dict) -> dict:
         # v9 added a per-source min_faves; a v8 file simply has none, so every
         # source uses settings.min_faves as before.
         data["schema_version"] = version = 9
+    if version == 9:
+        # v10 added composite slides (settings.composite, per-observation
+        # layout); a v9 file simply has none, so photos stay one per slide.
+        data["schema_version"] = version = 10
     if version == SCHEMA_VERSION:
         return data
     raise ProjectError(f"Unsupported project schema version {version!r}.")

@@ -1147,6 +1147,24 @@
     updateStats();
   }
 
+  // How an observation with several photos is shown (settings.composite, and
+  // ObservationState.layout for one observation; see app/composite.py).
+  const LAYOUT_NAMES = { separate: 'one slide per photo', composite: 'all on one slide', composite_then_singles: 'one slide, then each' };
+  function compositeSettings() {
+    return { mode: 'separate', gap: 'thin', frame: 'none', max_per_slide: 6, ...(S.project.settings.composite || {}) };
+  }
+  function layoutMenu(id) {
+    const st = S.states.get(id);
+    const o = S.obs.get(id);
+    if (!st || !o || o.photos.length < 2) return null;
+    const menu = el('select', { class: 'layout-menu', title: 'How this observation\'s selected photos are shown', 'aria-label': 'Layout of this observation\'s photos' },
+      el('option', { value: '', text: `Layout: default (${LAYOUT_NAMES[compositeSettings().mode]})` }),
+      ...Object.entries(LAYOUT_NAMES).map(([v, t]) => el('option', { value: v, text: `Layout: ${t}` })));
+    menu.value = st.layout || '';
+    menu.addEventListener('change', () => { st.layout = menu.value || null; markDirty(); });
+    return menu;
+  }
+
   function setPhotoSelected(st, pid, on) {
     const has = st.selected_photo_ids.includes(pid);
     if (on && !has) {
@@ -1613,6 +1631,7 @@
       const actions = el('div', { class: 'obs-actions' },
         el('a', { href: o.uri, target: '_blank', rel: 'noopener noreferrer', text: 'iNaturalist ↗' }),
         el('button', { type: 'button', text: 'Slide text', onclick: () => toggleAnnEdit(card, id) }),
+        layoutMenu(id),
         el('button', { type: 'button', text: st.notes ? 'Notes ✓' : 'Notes', title: 'Presenter notes for this observation\'s slides', onclick: () => Notes.open(id) }),
         el('button', { type: 'button', text: 'Move to…', onclick: () => {
           const v = prompt(`Move to position (1 to ${S.project.order.length}):`, String(pos || 1));
@@ -2122,6 +2141,11 @@
     $('#set-presenter-notes').checked = s.presenter_notes !== false;
     $('#ann-rarity').checked = s.annotations.rarity !== false;
     $('#set-about-slide').checked = s.about_slide !== false;
+    const comp = compositeSettings();
+    $('#set-composite-mode').value = comp.mode;
+    $('#set-composite-gap').value = comp.gap;
+    $('#set-composite-frame').value = comp.frame;
+    $('#set-composite-max').value = String(comp.max_per_slide);
     $('#title-position').value = (s.title_photo && s.title_photo.position) || 'center';
     renderTitlePhoto();
   }
@@ -2149,6 +2173,10 @@
   $('#set-presenter-notes').addEventListener('change', (e) => { S.project.settings.presenter_notes = e.target.checked; markDirty(); });
   $('#ann-rarity').addEventListener('change', (e) => { S.project.settings.annotations.rarity = e.target.checked; markDirty(); });
   $('#set-about-slide').addEventListener('change', (e) => { S.project.settings.about_slide = e.target.checked; markDirty(); });
+  [['#set-composite-mode', 'mode', String], ['#set-composite-gap', 'gap', String],
+    ['#set-composite-frame', 'frame', String], ['#set-composite-max', 'max_per_slide', Number]].forEach(([sel, key, cast]) => {
+    $(sel).addEventListener('change', (e) => { S.project.settings.composite = { ...compositeSettings(), [key]: cast(e.target.value) }; markDirty(); });
+  });
   $('#title-position').addEventListener('change', (e) => {
     if (S.project.settings.title_photo) { S.project.settings.title_photo.position = e.target.value; markDirty(); }
   });
@@ -2212,6 +2240,26 @@
       slide.append(el('div', { class: 'center' },
         spec.rank_label ? el('div', { class: 'd-rank', text: spec.rank_label.toUpperCase() }) : null,
         el('div', { class: 'd-name' + (spec.italic ? ' italic' : ''), text: spec.text })));
+    } else if (spec.kind === 'composite') {
+      // The cells come from the plan (app/composite.py), as fractions of the slide.
+      for (const p of spec.photos) {
+        const img = el('img', { class: `photo ${rotClass(p.rotation)}`, src: photoSize(p.url, 'medium'), loading: 'lazy', decoding: 'async', alt: '' });
+        img.addEventListener('load', () => fitInCell(img, p), { once: true });
+        const cell = el('div', { class: 'cell' + (spec.frame !== 'none' ? ` frame-${spec.frame}` : '') }, img);
+        cell.style.left = `${p.cell.x * 100}%`;
+        cell.style.top = `${p.cell.y * 100}%`;
+        cell.style.width = `${p.cell.w * 100}%`;
+        cell.style.height = `${p.cell.h * 100}%`;
+        slide.append(cell);
+      }
+      if (spec.lines.length) {
+        // Sizes come from the plan: a very long caption is made smaller there.
+        slide.append(el('div', { class: 'ann wide' }, spec.lines.map((l) => {
+          const line = el('div', { class: l.italic ? 'l28' : 'l18', text: l.text });
+          line.style.fontSize = `calc(${l.size} / 540 * 100cqh)`;
+          return line;
+        })));
+      }
     } else {
       slide.append(el('img', { class: `photo ${rotClass(spec.rotation)}`, src: photoSize(spec.url, 'medium'), loading: 'lazy', decoding: 'async', alt: '' }));
       if (spec.lines.length) {
@@ -2221,6 +2269,22 @@
     return slide;
   }
 
+  // Size a composite photo's element to the photo itself, fitted in its cell
+  // as the deck does, so a frame hugs the photo even when iNaturalist gave no
+  // size and the cell has another shape. Cell units (cqw, cqh): the cell is a
+  // size container.
+  function fitInCell(img, p) {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const turned = p.rotation === 90 || p.rotation === 270;
+    const a = turned ? img.naturalHeight / img.naturalWidth : img.naturalWidth / img.naturalHeight;
+    const c = (p.cell.w * 16) / (p.cell.h * 9); // the cell's shape on a 16:9 slide
+    const fw = a > c ? 1 : a / c; // shown width and height, as fractions of the cell
+    const fh = a > c ? c / a : 1;
+    const w = turned ? `${fh * 100}cqh` : `${fw * 100}cqw`; // the element before it is turned
+    const h = turned ? `${fw * 100}cqw` : `${fh * 100}cqh`;
+    Object.assign(img.style, { inset: 'auto', width: w, height: h, left: `calc(50cqw - ${w} / 2)`, top: `calc(50cqh - ${h} / 2)` });
+  }
+
   async function renderPreview(keepCount = false) {
     const grid = $('#preview-grid');
     const min = keepCount && previewRenderer ? previewRenderer.count : 0;
@@ -2228,15 +2292,20 @@
     let plan;
     try { plan = await fetchPlan(); } catch (err) { handleApiError(err); return; }
     const c = plan.counts;
-    $('#preview-stats').textContent = `${plural(c.total, 'slide')}: 1 title, ${plural(c.dividers, 'divider')}, ${plural(c.images, 'photo slide')} from ${plural(c.observations, 'observation')}${c.about ? ', and an About these numbers slide' : ''}`;
+    const photoSlides = c.composites ? `${plural(c.total - 1 - c.dividers - c.about - c.composites, 'photo slide')} and ${plural(c.composites, 'shared slide')} (${plural(c.images, 'photo')})` : plural(c.images, 'photo slide');
+    $('#preview-stats').textContent = `${plural(c.total, 'slide')}: 1 title, ${plural(c.dividers, 'divider')}, ${photoSlides} from ${plural(c.observations, 'observation')}${c.about ? ', and an About these numbers slide' : ''}`;
     $('#preview-warnings').replaceChildren(...plan.warnings.map((w) => el('div', { class: 'warning', text: w })));
     if (previewRenderer) previewRenderer.disconnect();
     $('#btn-notes-all').hidden = !Notes.claudeOn || c.images === 0;
     Notes.updatePicks(); // a selection made earlier stays
     previewRenderer = chunkRender(grid, $('#preview-sentinel'), plan.slides, (spec, i) => {
-      const wrap = el('div', { class: 'pslide' + (spec.kind === 'image' ? ' draggable' : ''), dataset: spec.kind === 'image' ? { obs: String(spec.observation_id), photo: String(spec.photo_id) } : {} },
+      const photos = spec.kind === 'image' || spec.kind === 'composite';
+      // A composite slide has no single photo: it moves its whole observation.
+      const data = spec.kind === 'image' ? { obs: String(spec.observation_id), photo: String(spec.photo_id) }
+        : spec.kind === 'composite' ? { obs: String(spec.observation_id), photo: '' } : {};
+      const wrap = el('div', { class: 'pslide' + (photos ? ' draggable' : ''), dataset: data },
         el('span', { class: 'num', text: String(i + 1) }), slideNode(spec, plan.background));
-      if (spec.kind === 'image') {
+      if (photos) {
         wrap.draggable = true;
         wrap.append(Notes.button(spec.observation_id));
         if (Notes.claudeOn) wrap.append(Notes.pick(spec.observation_id));
@@ -2253,7 +2322,7 @@
     let drag = null; // {obs, photo} while a slide is dragged
     let marked = null;
     const clear = () => { if (marked) marked.classList.remove('drop-before', 'drop-after'); marked = null; };
-    const isDragged = (w) => Number(w.dataset.obs) === drag.obs && Number(w.dataset.photo) === drag.photo;
+    const isDragged = (w) => w.classList.contains('dragging');
     grid.addEventListener('dragstart', (e) => {
       const w = e.target.closest('.pslide.draggable');
       if (!w) return;
@@ -2285,6 +2354,7 @@
       clear();
       drag = null;
       if (target === obs) {
+        if (!photo || !targetPhoto) return; // a composite slide: its photo order is changed on the card
         const rest = orderedPhotos(obs).map((p) => p.id).filter((x) => x !== photo);
         const at = rest.indexOf(targetPhoto);
         if (at < 0) return;
@@ -2309,7 +2379,8 @@
       const plan = await fetchPlan();
       const c = plan.counts;
       const mb = Math.round(c.images * 1.2);
-      $('#gen-summary').textContent = `${plural(c.total, 'slide')}: ${plural(c.images, 'photo slide')} from ${plural(c.observations, 'observation')}${c.dividers ? `, ${plural(c.dividers, 'divider')}` : ''}, and a title slide. Expect a file of roughly ${n(mb)} MB.`;
+      const photoSlides = c.composites ? `${plural(c.total - 1 - c.dividers - (c.about || 0) - c.composites, 'photo slide')} and ${plural(c.composites, 'shared slide')} (${plural(c.images, 'photo')})` : plural(c.images, 'photo slide');
+      $('#gen-summary').textContent = `${plural(c.total, 'slide')}: ${photoSlides} from ${plural(c.observations, 'observation')}${c.dividers ? `, ${plural(c.dividers, 'divider')}` : ''}, and a title slide. Expect a file of roughly ${n(mb)} MB.`;
       $('#btn-generate').disabled = c.images === 0 || c.images > LIMITS.imageSlides || !!genJobId;
       if (c.images === 0) $('#gen-summary').textContent = 'No photos are selected. Go back to Select & Organize and choose some photos.';
       if (c.images > LIMITS.imageSlides) $('#gen-summary').textContent += ` That is over the ${n(LIMITS.imageSlides)}-photo limit; deselect some photos.`;
@@ -2769,7 +2840,7 @@
     let target = null;
     function counts() {
       const slides = (S.plan && S.plan.slides) || [];
-      const ids = [...new Set(slides.filter((sp) => sp.kind === 'image').map((sp) => sp.observation_id))]
+      const ids = [...new Set(slides.filter((sp) => sp.kind === 'image' || sp.kind === 'composite').map((sp) => sp.observation_id))]
         .filter((id) => S.states.has(id) && effectiveName(id).trim() && (!target || target.has(id)));
       const without = ids.filter((id) => !S.states.get(id).notes);
       const names = (list) => new Set(list.map((id) => effectiveName(id).trim().toLowerCase())).size;

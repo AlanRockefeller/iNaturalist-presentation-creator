@@ -214,6 +214,39 @@
           <label class="check"><input type="checkbox" id="set-dividers"> Divider slide before each group <span class="muted small" id="divider-note"></span></label>
         </div>
         <div class="field">
+          <span>Several photos of one observation</span>
+          <select id="set-composite-mode" aria-label="Several photos of one observation">
+            <option value="separate">One slide per photo</option>
+            <option value="composite">All on one slide</option>
+            <option value="composite_then_singles">All on one slide, then one slide per photo</option>
+          </select>
+          <span class="muted small">Each observation card can choose differently (its Layout menu). Photos on a shared slide are never cropped; the slide text goes below them.</span>
+          <div class="composite-opts">
+            <label class="small">Space between photos
+              <select id="set-composite-gap">
+                <option value="none">None</option>
+                <option value="thin">Thin</option>
+                <option value="wide">Wide</option>
+              </select>
+            </label>
+            <label class="small">Frame
+              <select id="set-composite-frame">
+                <option value="none">None</option>
+                <option value="white">White, with shadow</option>
+                <option value="black">Black, with shadow</option>
+              </select>
+            </label>
+            <label class="small">At most
+              <select id="set-composite-max">
+                <option value="2">2</option><option value="3">3</option><option value="4">4</option>
+                <option value="5">5</option><option value="6">6</option><option value="7">7</option>
+                <option value="8">8</option><option value="9">9</option>
+              </select>
+              photos a slide
+            </label>
+          </div>
+        </div>
+        <div class="field">
           <span>Speaker notes <span class="muted small">(only you see these, in PowerPoint's presenter view)</span></span>
           <label class="check"><input type="checkbox" id="set-notes" checked> Name, iNaturalist link and photo credit</label>
           <label class="check"><input type="checkbox" id="set-presenter-notes" checked> Presenter notes (typed by you, or written by Claude on the Preview step)</label>

@@ -155,6 +155,17 @@ def test_notes_for_every_slide_once_per_name(notes_client, fake, notes_writer):
     assert "dave" not in prompts and "faves" not in prompts
 
 
+def test_notes_for_composite_slides_too(notes_client, fake, notes_writer):
+    tc = notes_client
+    result = _loaded(tc, fake)
+    result["project"]["settings"]["composite"] = {"mode": "composite"}
+    for o in result["project"]["observations"]:
+        o["layout"] = "composite"
+    job = _notes(tc, result)
+    assert job["state"] == "done", job
+    assert set(job["result"]["notes"]) == {"1", "2", "3", "4", "5"}
+
+
 def test_existing_notes_are_kept_unless_replaced(notes_client, fake, notes_writer):
     tc = notes_client
     result = _loaded(tc, fake)
@@ -428,6 +439,6 @@ def test_v6_file_migrates_with_no_notes():
     data = {"format": "dikarya-presentation", "schema_version": 6,
             "observations": [{"id": 1, "selected_photo_ids": [11]}], "order": [1]}
     pr = load_project(data)
-    assert pr.schema_version == 9 and pr.observations[0].notes is None
+    assert pr.schema_version == 10 and pr.observations[0].notes is None
     assert pr.settings.presenter_notes is True
-    assert project_to_json(pr)["schema_version"] == 9
+    assert project_to_json(pr)["schema_version"] == 10

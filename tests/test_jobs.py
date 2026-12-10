@@ -149,6 +149,13 @@ def test_generation_survives_the_cache_being_trimmed_midway(app_client, fake, se
     assert not list(settings.media_cache_dir.glob("*.jpg"))  # trimmed, yet every photo made it in
 
 
+def test_generation_downloads_the_photos_of_composite_slides(app_client, fake):
+    final = _generate(app_client, fake, composite={"mode": "composite_then_singles", "frame": "black"})
+    assert final["state"] == "done", final["error"]
+    # Title, the composite of photos 11 and 12, then each photo, then photo 21.
+    assert final["result"]["slides"] == 5 and not final["warnings"]
+
+
 def test_unreadable_title_photo_is_a_warning_not_a_failure(app_client, fake, monkeypatch):
     import app.jobs as jobs_module
 

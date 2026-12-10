@@ -119,7 +119,7 @@ def _rare_source(tc, url=URL, sid="r", **settings):
 def test_rare_sources_in_the_project_file(app_client):
     src = _rare_source(app_client)
     pr = load_project({"format": "dikarya-presentation", "schema_version": 7, "sources": [src]})
-    assert pr.schema_version == 9 and pr.sources[0].type == "rare" and pr.sources[0].rare.top == 3
+    assert pr.schema_version == 10 and pr.sources[0].type == "rare" and pr.sources[0].rare.top == 3
     assert pr.sources[0].label.startswith("Rare finds: ")
     assert observer_default(pr)  # other people's photos may be in it: credits on
     commercial = pr.model_copy(update={"sources": [pr.sources[0].model_copy(update={

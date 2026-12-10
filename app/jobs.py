@@ -717,7 +717,7 @@ class JobManager:
             raise JobRejected("No photos are selected for the presentation.")
         if plan["counts"]["images"] > self.settings.max_image_slides:
             raise JobRejected(
-                f"This presentation has {plan['counts']['images']:,} photo slides; the limit is "
+                f"This presentation places {plan['counts']['images']:,} photos; the limit is "
                 f"{self.settings.max_image_slides:,}. Deselect some photos or raise the favorites filter."
             )
         free = shutil.disk_usage(self.settings.jobs_dir).free
@@ -741,6 +741,10 @@ class JobManager:
         for spec in plan["slides"]:
             if spec["kind"] == "image":
                 photos[spec["photo_id"]] = spec["url"]
+            elif spec["kind"] == "composite":
+                for p in spec["photos"]:
+                    photos[p["photo_id"]] = p["url"]
+        slide_photos = set(photos)  # the title photo is prepared separately
         title_spec = plan["slides"][0].get("photo")
         if title_spec:
             photos.setdefault(title_spec["photo_id"], title_spec["url"])
@@ -805,10 +809,9 @@ class JobManager:
 
         prepared = {}
         unreadable: list[int] = []
-        images = [s for s in plan["slides"] if s["kind"] == "image"]
+        images = list(slide_photos)
         n_images = len(images)
-        for i, spec in enumerate(images, 1):
-            pid = spec["photo_id"]
+        for i, pid in enumerate(images, 1):
             if pid in paths and pid not in prepared:
                 try:
                     prepared[pid] = prepare_for_slide(paths[pid], work)
@@ -850,7 +853,7 @@ class JobManager:
         observations = ws["observations"]
         if ids is None:
             plan = build_slide_plan(project, observations)
-            ids = [s["observation_id"] for s in plan["slides"] if s["kind"] == "image"]
+            ids = [s["observation_id"] for s in plan["slides"] if s["kind"] in ("image", "composite")]
         states = {st.id: st for st in project.observations}
         groups: dict[str, dict] = {}
         skipped = 0
