@@ -329,7 +329,9 @@
     if (g === 'species') {
       const name = speciesOf(id);
       if (!name) return { key: 'unclassified', label: 'Unclassified' };
-      return { key: JSON.stringify([...GROUP_RANKS.map((r) => ranks[r] || ''), name.toLowerCase()]), label: name };
+      // As written, like the other ranks: a name in other capitals gets its own
+      // heading here and its own divider slide (build_slide_plan compares labels too).
+      return { key: JSON.stringify([...GROUP_RANKS.map((r) => ranks[r] || ''), name]), label: name };
     }
     if (!ranks[g]) return { key: 'unclassified', label: 'Unclassified' };
     const path = GROUP_RANKS.slice(0, GROUP_RANKS.indexOf(g) + 1).map((r) => ranks[r] || '');
@@ -1198,7 +1200,8 @@
   // Dragging a photo within its card, with the mouse or a pen. It starts after
   // the pointer moves 6 px, so a plain click still opens the viewer. Touch is
   // left to scroll the page.
-  let photoDragged = false; // swallows the click that ends a drag
+  let photoDragged = false; // swallows the click that ends (or cancels) a drag
+  document.addEventListener('pointerdown', () => { photoDragged = false; }, true);
   function startPhotoDrag(e, thumb, id, pid, photos) {
     if (e.button !== 0 || e.pointerType === 'touch' || e.target.closest('input, button')) return;
     const card = thumb.closest('.obs');
@@ -1235,8 +1238,7 @@
       if (!active) return;
       thumb.classList.remove('dragging');
       document.body.classList.remove('photo-dragging');
-      photoDragged = true;
-      setTimeout(() => { photoDragged = false; }, 0);
+      photoDragged = true; // until the click that follows, or the next press
       const onto = ev && ev.type === 'pointerup' && mark ? Number(mark.dataset.pid) : null;
       clear();
       if (onto === null || onto === pid) return;
@@ -1644,7 +1646,7 @@
         adapter.rotate ? el('div', { class: 'rot-btns' }, turn(-90, 'left', '↺'), turn(90, 'right', '↻')) : null,
       );
       t.dataset.pid = String(p.id);
-      t.addEventListener('click', () => { if (!photoDragged) Viewer.open(id, idx, adapter, review ? () => refreshReviewCard(id) : null); });
+      t.addEventListener('click', () => { if (photoDragged) { photoDragged = false; return; } Viewer.open(id, idx, adapter, review ? () => refreshReviewCard(id) : null); });
       if (!review && photos.length > 1) {
         // Drag a photo onto another of the same observation to change their
         // slide order. Pointer events, not HTML drag and drop: Chromium on
@@ -1660,7 +1662,12 @@
     missing.forEach((pid) => {
       thumbs.append(el('div', { class: 'thumb missing', title: `Photo ${pid}` },
         el('span', {}, 'Photo deleted on iNaturalist', el('br'),
-          el('button', { type: 'button', class: 'btn btn-small', text: 'Dismiss', onclick: () => { setPhotoSelected(st, pid, false); st.known_photo_ids = st.known_photo_ids.filter((x) => x !== pid); refreshCard(id); } }))));
+          el('button', { type: 'button', class: 'btn btn-small', text: 'Dismiss', onclick: () => {
+            const before = [...st.selected_photo_ids];
+            setPhotoSelected(st, pid, false);
+            st.known_photo_ids = st.known_photo_ids.filter((x) => x !== pid);
+            afterSelect(id, before); // Hide unticked may hide the card
+          } }))));
     });
 
     if (review) {
