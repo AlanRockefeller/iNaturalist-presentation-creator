@@ -9,6 +9,7 @@ selections, overrides and settings survive any re-sort.
 from __future__ import annotations
 
 import random
+import re
 from typing import Iterable
 
 from .inaturalist import GROUP_RANKS
@@ -16,7 +17,7 @@ from .models import Project, ObservationState
 
 GROUP_LABELS = {
     "kingdom": "Kingdom", "phylum": "Phylum", "class": "Class", "order": "Order",
-    "family": "Family", "genus": "Genus", "source": "Source",
+    "family": "Family", "genus": "Genus", "species": "Species", "source": "Source",
 }
 UNCLASSIFIED = "Unclassified"
 _HIGH = "￿"  # sorts missing values after real ones
@@ -35,6 +36,24 @@ def _text_key(value: str | None) -> tuple[int, str]:
 def taxonomic_key(obs: dict, state: ObservationState | None) -> tuple:
     ranks = obs.get("ranks") or {}
     return tuple(_text_key(ranks.get(r)) for r in GROUP_RANKS) + (_text_key(effective_name(state, obs)),)
+
+
+# A subspecies, variety or form groups under its species.
+_INFRA_RE = re.compile(r"\s+(?:subsp|ssp|var|f)\.\s.*$")
+
+
+def species_of(obs: dict | None, state: ObservationState | None) -> str:
+    """The species an observation is grouped under: the name on its slide
+    (the user's own if set), without a subspecies, variety or form. "" when the
+    name is not a species: a genus ("Amanita sp."), a section or subgenus, or a
+    higher rank. A provisional name such as Amanita sp. 'CA01' counts as one,
+    and so does a complex."""
+    name = " ".join(effective_name(state, obs).split())
+    name = _INFRA_RE.sub("", name)
+    words = name.split(" ")
+    if len(words) < 2 or name.endswith(" sp.") or words[1] in ("subg.", "sect.", "subsect.", "ser."):
+        return ""
+    return name
 
 
 def first_source_index(state: ObservationState | None, source_index: dict[str, int], active_only: set[str] | None = None) -> int:
@@ -62,6 +81,13 @@ def group_of(obs: dict | None, state: ObservationState | None, grouping: str, pr
             return ((i,), src.label or src.url)
         return ((len(project.sources) + 1,), "Other observations")
     ranks = obs.get("ranks") or {}
+    if grouping == "species":
+        # Species in taxonomic order. The ranks are part of the key, as for a
+        # genus, so the same name under two genera stays two groups.
+        name = species_of(obs, state)
+        if not name:
+            return (((1, _HIGH),) * (len(GROUP_RANKS) + 1), UNCLASSIFIED)
+        return (tuple(_text_key(ranks.get(r)) for r in GROUP_RANKS) + (_text_key(name),), name)
     depth = GROUP_RANKS.index(grouping) + 1
     path = tuple(_text_key(ranks.get(r)) for r in GROUP_RANKS[:depth])
     label = ranks.get(grouping) or UNCLASSIFIED
