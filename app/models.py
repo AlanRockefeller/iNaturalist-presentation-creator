@@ -19,7 +19,7 @@ PROJECT_EXTENSION = ".dikarya-presentation.json"
 
 SortKey = Literal["taxonomic", "favorites", "observed_on", "created_at", "name", "original", "random", "custom",
                   "rarity", "month"]
-Grouping = Literal["none", "kingdom", "phylum", "class", "order", "family", "genus", "source"]
+Grouping = Literal["none", "kingdom", "phylum", "class", "order", "family", "genus", "species", "source"]
 SOURCE_ID_PATTERN = r"^[A-Za-z0-9_-]{1,40}$"
 Rotation = Literal[0, 90, 180, 270]
 LineField = Literal["scientific", "common_name", "date", "location", "observer", "rarity"]

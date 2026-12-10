@@ -186,7 +186,8 @@ html.dark .badge.rare { background: #5c4a22; color: var(--text); }
 .obs.filtered { opacity: .45; }
 .obs.unavailable { border-style: dashed; background: var(--panel-2); }
 .obs.dragging { opacity: .4; }
-.thumb[draggable=true] { cursor: grab; }
+.thumb.reorderable { cursor: grab; }
+body.photo-dragging, body.photo-dragging * { cursor: grabbing !important; user-select: none; }
 .thumb.dragging { opacity: .4; }
 .thumb.drop-before { box-shadow: -4px 0 0 var(--journal-gold); }
 .thumb.drop-after { box-shadow: 4px 0 0 var(--journal-gold); }
@@ -381,6 +382,10 @@ kbd { font-size: .7rem; border: 1px solid #555; border-radius: 4px; padding: 0 4
 
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--journal-dark); color: #fff; padding: 10px 18px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); z-index: 200; max-width: 90vw; border-left: 4px solid var(--journal-gold); }
 .toast.error { border-left-color: #e0816f; }
+.toast-action { margin-left: 10px; background: none; border: 1px solid var(--journal-gold); color: var(--journal-gold-light); border-radius: 6px; padding: 2px 10px; font: inherit; font-weight: 600; cursor: pointer; }
+.toast-action:hover, .toast-action:focus-visible { background: var(--journal-gold); color: var(--journal-dark); }
+/* A card leaving the list under Hide unticked. */
+.obs.leaving { opacity: 0; transform: scale(.98); transition: opacity .18s, transform .18s; }
 
 @media (max-width: 1000px) {
   .topnav-links { display: none; }

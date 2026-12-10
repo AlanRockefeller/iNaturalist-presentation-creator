@@ -46,8 +46,10 @@ small JSON project file; the server holds only short-lived temporary data.
    photo. Only the first photo of each observation starts checked; tick others to
    add more slides. ↺ / ↻ on a photo (or R / Shift+R in the viewer) rotates it on
    its slide. Sort (taxonomic, favorites, observation date, month of the year (which turns grouping off), date added, name,
-   iNaturalist order, random), group (kingdom … genus, or source), filter by minimum
-   favorites (for the whole project, or per source), drag to reorder, edit the name or any annotation line. Click a photo
+   iNaturalist order, random), group (kingdom … genus, species, or source; sorting applies inside each group, so
+   grouping by species and sorting by observation date orders each species' photos by date), filter by minimum
+   favorites (for the whole project, or per source), hide unticked observations (a
+   view choice kept in the browser; a card you untick then leaves at once, with Undo), drag to reorder, edit the name or any annotation line. Click a photo
    to inspect it at 1024 px, zooming to the full-resolution original only when
    needed. **More photos…** pulls in more observations of a species already in
    the project: your own from anywhere (**More of mine** on a card) or other
@@ -179,6 +181,11 @@ The add-source form has two fields: an **observations URL** (required) and an
   deleted. **Removing** a source deletes observations no other source matched.
   Observations shared with another source stay.
 - Grouping by source places an observation under its first enabled source.
+- Grouping by species uses the name on the slide (the user's own if set),
+  without a subspecies, variety or form (`species_of()` in `sorting.py`). A
+  provisional name (Amanita sp. 'CA01') or a complex is a group of its own;
+  a genus ("Amanita sp."), section or higher rank goes under Unclassified.
+  Species groups come in taxonomic order.
 - Adding a source to a loaded project queries only that source. Its new
   observations go to the review dialog.
 
@@ -413,7 +420,7 @@ first photo of each selected, in default taxonomic order.
   say) become spaces and characters a .pptx cannot hold are dropped, both on
   input and when the deck is written.
 - **Divider slides** (optional, when grouping): rank label in small gold caps
-  above the group name, which is italic for genera. A new divider starts with
+  above the group name, which is italic for genera and species. A new divider starts with
   each new group, even when two groups share a name (a genus name in two
   families, two sources with the same label), as in Select & Organize.
 - **Speaker notes**: name, common name, iNaturalist link and the photo's

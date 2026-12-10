@@ -253,6 +253,14 @@ def test_divider_slides(tmp_path):
     assert texts[1].font.italic is True and texts[1].font.size.pt >= 44
 
 
+def test_species_divider_slides(tmp_path):
+    pr, obs = _deck({"grouping": "species", "dividers": True})
+    prs, _, plan = _build(tmp_path, pr, obs)
+    dividers = [s for s in plan["slides"] if s["kind"] == "divider"]
+    assert dividers and all(d["rank_label"] == "Species" for d in dividers)
+    assert all(d["italic"] == (d["text"] != "Unclassified") for d in dividers)
+
+
 def test_title_slide_with_cropped_background(tmp_path):
     pr, obs = _deck({"title": "Mushrooms of Point Reyes", "presenter": "Alan Rockefeller",
                      "title_photo": TitlePhoto(observation_id=1, photo_id=102)})

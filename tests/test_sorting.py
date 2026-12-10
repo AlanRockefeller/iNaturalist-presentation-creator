@@ -1,6 +1,6 @@
 from app.models import AnnotationOverrides
 from app.project import add_observations
-from app.sorting import group_of, insert_sorted, min_faves_for, passes_filters, sort_ids
+from app.sorting import group_of, insert_sorted, min_faves_for, passes_filters, sort_ids, species_of
 from tests.conftest import make_obs
 from tests.helpers import norm, project, source
 
@@ -101,6 +101,49 @@ def test_grouping_by_genus_and_source():
     st6 = st[6].model_copy(update={"source_ids": ["b"]})
     assert group_of(OBS[6], st6, "source", pr)[1] == pr.sources[1].label
     assert group_of(OBS[1], st[1], "source", pr)[1] == "alice"
+
+
+def test_species_of():
+    def name(text):
+        return species_of({"inat_name": text}, None)
+    assert name("Amanita muscaria") == "Amanita muscaria"
+    assert name("Amanita muscaria var. guessowii") == "Amanita muscaria"
+    assert name("Pinus contorta subsp. murrayana") == "Pinus contorta"
+    assert name("Amanita sp. 'CA01'") == "Amanita sp. 'CA01'"  # provisional
+    assert name("Amanita muscaria complex") == "Amanita muscaria complex"
+    for text in ("Amanita sp.", "Amanita sect. Amanita", "sect. Amanita", "Amanitaceae", ""):
+        assert name(text) == ""
+
+
+def test_grouping_by_species_sorts_by_date_inside_each_species():
+    extra = norm(
+        make_obs(7, 47692, observed_on="2023-09-01"),  # Hygrocybe conica, earlier
+        make_obs(8, 47692, observed_on=None),          # Hygrocybe conica, no date
+    )
+    obs = {**OBS, **extra}
+    pr = project(source("a", "alice"), grouping="species")
+    pr = add_observations(pr, list(obs), obs, {i: ["a"] for i in obs}, placement="append")
+    order = sort_ids(pr.order, obs, pr, "observed_on", "asc")
+    states = {s.id: s for s in pr.observations}
+    labels = [group_of(obs[i], states[i], "species", pr)[1] for i in order]
+    assert labels == ["Amanita muscaria", "Hygrocybe coccinea", "Hygrocybe conica", "Hygrocybe conica",
+                      "Hygrocybe conica", "Psilocybe cyanescens", "Unclassified", "Unclassified"]
+    assert order[2:5] == [7, 2, 8]  # oldest first, no date last
+    # A user's name decides the group.
+    states[5] = states[5].model_copy(update={"overrides": AnnotationOverrides(scientific="Psilocybe sp. 'PNW01'")})
+    assert group_of(obs[5], states[5], "species", pr)[1] == "Psilocybe sp. 'PNW01'"
+
+
+def test_species_spellings_do_not_interleave_under_a_date_sort():
+    obs = norm(*(make_obs(i, 47602, observed_on=f"2026-01-0{i}") for i in (1, 2, 3)))
+    pr = project(source("a", "alice"), grouping="species")
+    pr = add_observations(pr, [1, 2, 3], obs, {i: ["a"] for i in obs}, placement="append")
+    states = {s.id: s for s in pr.observations}
+    states[2] = states[2].model_copy(update={"overrides": AnnotationOverrides(scientific="amanita muscaria")})
+    pr = pr.model_copy(update={"observations": list(states.values())})
+    order = sort_ids(pr.order, obs, pr, "observed_on", "asc")
+    labels = [group_of(obs[i], states[i], "species", pr)[1] for i in order]
+    assert labels == ["Amanita muscaria", "Amanita muscaria", "amanita muscaria"]
 
 
 def test_min_favorites_filter():

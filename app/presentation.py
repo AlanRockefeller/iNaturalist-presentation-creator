@@ -258,7 +258,7 @@ def build_slide_plan(project: Project, workspace_obs: dict[int, dict], max_image
                     "kind": "divider",
                     "text": label,
                     "rank_label": GROUP_LABELS.get(grouping, ""),
-                    "italic": grouping == "genus" and label != "Unclassified",
+                    "italic": grouping in ("genus", "species") and label != "Unclassified",
                 })
                 divider_count += 1
         lines = annotation_lines(obs, st, project, logins, ranks.get(oid))

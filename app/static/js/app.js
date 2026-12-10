@@ -45,9 +45,16 @@
   const photoSize = (url, size) => url.replace(/\/square\.(\w+)$/, `/${size}.$1`);
 
   let toastTimer = null;
-  function toast(message, isError = false, ms = 4200) {
+  // `action`, if given, is a button in the toast: { label, onclick }.
+  function toast(message, isError = false, ms = 4200, action = null) {
     const t = $('#toast');
     t.textContent = message;
+    if (action) {
+      t.append(' ', el('button', {
+        type: 'button', class: 'toast-action', text: action.label,
+        onclick: () => { t.hidden = true; clearTimeout(toastTimer); action.onclick(); },
+      }));
+    }
     t.classList.toggle('error', isError);
     t.hidden = false;
     clearTimeout(toastTimer);
@@ -319,11 +326,28 @@
       return src ? { key: `source:${src.id}`, label: src.label || src.url } : { key: 'other', label: 'Other observations' };
     }
     const ranks = o.ranks || {};
+    if (g === 'species') {
+      const name = speciesOf(id);
+      if (!name) return { key: 'unclassified', label: 'Unclassified' };
+      // As written, like the other ranks: a name in other capitals gets its own
+      // heading here and its own divider slide (build_slide_plan compares labels too).
+      return { key: JSON.stringify([...GROUP_RANKS.map((r) => ranks[r] || ''), name]), label: name };
+    }
     if (!ranks[g]) return { key: 'unclassified', label: 'Unclassified' };
     const path = GROUP_RANKS.slice(0, GROUP_RANKS.indexOf(g) + 1).map((r) => ranks[r] || '');
     return { key: JSON.stringify(path), label: ranks[g] };
   }
-  const GROUP_NAMES = { kingdom: 'Kingdom', phylum: 'Phylum', class: 'Class', order: 'Order', family: 'Family', genus: 'Genus', source: 'Source' };
+  // The species an observation is grouped under, like species_of() in
+  // sorting.py: the slide's name without a subspecies, variety or form; ''
+  // for a genus ("Amanita sp."), a section or subgenus, or a higher rank.
+  function speciesOf(id) {
+    const name = effectiveName(id).split(/\s+/).filter(Boolean).join(' ').replace(/\s+(?:subsp|ssp|var|f)\.\s.*$/, '');
+    const words = name.split(' ');
+    const marks = ['subg.', 'sect.', 'subsect.', 'ser.']; // "Amanita sect. Amanita", or "sect. Amanita"
+    if (words.length < 2 || name.endsWith(' sp.') || marks.includes(words[0]) || marks.includes(words[1])) return '';
+    return name;
+  }
+  const GROUP_NAMES = { kingdom: 'Kingdom', phylum: 'Phylum', class: 'Class', order: 'Order', family: 'Family', genus: 'Genus', species: 'Species', source: 'Source' };
 
   function selectedCount(st) {
     const o = S.obs.get(st.id);
@@ -896,12 +920,20 @@
     return hay.includes(needle);
   }
 
+  // What the list last showed: each card's group key, and the cards Hide
+  // unticked left out. refreshCard() redraws the list when either is stale.
+  const listedGroup = new Map();
+  const listedUnticked = new Set();
   function organizeItems() {
     const needle = $('#find').value.trim().toLowerCase();
     const en = enabledSourceIds();
     const items = [];
+    const hideUnticked = $('#hide-unticked').checked;
+    listedGroup.clear();
+    listedUnticked.clear();
     let hiddenFaves = 0;
     let hiddenSources = 0;
+    let hiddenUnticked = 0;
     let lastGroup = null;
     const posOf = new Map(S.project.order.map((id, i) => [id, i + 1]));
     for (const id of S.project.order) {
@@ -913,14 +945,17 @@
         if ((o.faves_count || 0) < minFavesFor(st, en)) { hiddenFaves++; continue; }
       }
       if (!findMatches(id, needle)) continue;
+      // Deleted photos still selected keep a card shown: they need a look.
+      if (hideUnticked && !st.selected_photo_ids.length) { hiddenUnticked++; listedUnticked.add(id); continue; }
       const g = groupOf(id, en);
+      listedGroup.set(id, g.key);
       if (S.project.settings.grouping !== 'none' && g.label && g.key !== lastGroup) {
         items.push({ type: 'group', key: g.key, label: g.label });
         lastGroup = g.key;
       }
       items.push({ type: 'obs', id, pos: posOf.get(id) });
     }
-    return { items, hiddenFaves, hiddenSources };
+    return { items, hiddenFaves, hiddenSources, hiddenUnticked };
   }
 
   // Removes the observations listed under a group heading (those hidden by the
@@ -940,7 +975,7 @@
 
   function renderOrganize(keepCount = false) {
     syncToolbar();
-    const { items, hiddenFaves, hiddenSources } = organizeItems();
+    const { items, hiddenFaves, hiddenSources, hiddenUnticked } = organizeItems();
     const min = keepCount && listRenderer ? listRenderer.count : 0;
     if (listRenderer) listRenderer.disconnect();
     renderedCards = new Map();
@@ -949,7 +984,7 @@
         const g = S.project.settings.grouping;
         const rank = (GROUP_NAMES[g] || 'group').toLowerCase();
         const src = g === 'source' && item.key.startsWith('source:') ? S.project.sources.find((x) => `source:${x.id}` === item.key) : null;
-        return el('div', { class: 'group-head' + (g === 'genus' && item.label !== 'Unclassified' ? ' italic' : '') },
+        return el('div', { class: 'group-head' + ((g === 'genus' || g === 'species') && item.label !== 'Unclassified' ? ' italic' : '') },
           el('small', { text: GROUP_NAMES[g] || '' }), el('span', { class: 'name', text: item.label }),
           src ? el('label', { class: 'group-faves' }, 'Min. favorites ', sourceFavesInput(src, () => renderOrganize(true))) : null,
           el('button', {
@@ -962,8 +997,8 @@
       renderedCards.set(item.id, card);
       return card;
     }, min);
-    lastHidden = { hiddenFaves, hiddenSources };
-    updateStats(hiddenFaves, hiddenSources);
+    lastHidden = { hiddenFaves, hiddenSources, hiddenUnticked };
+    updateStats(hiddenFaves, hiddenSources, hiddenUnticked);
     return items.filter((it) => it.type === 'obs').length;
   }
 
@@ -982,8 +1017,9 @@
 
   // The filter counts change only when the list is rebuilt, so a photo
   // checkbox (which refreshes one card) reuses them instead of rescanning.
-  let lastHidden = { hiddenFaves: 0, hiddenSources: 0 };
-  function updateStats(hiddenFaves = lastHidden.hiddenFaves, hiddenSources = lastHidden.hiddenSources) {
+  let lastHidden = { hiddenFaves: 0, hiddenSources: 0, hiddenUnticked: 0 };
+  function updateStats(hiddenFaves = lastHidden.hiddenFaves, hiddenSources = lastHidden.hiddenSources,
+    hiddenUnticked = lastHidden.hiddenUnticked) {
     const en = enabledSourceIds();
     let obsCount = 0;
     let slides = 0;
@@ -997,6 +1033,7 @@
     const bits = [`${plural(S.project.observations.length, 'observation')}`, `${plural(slides, 'photo slide')} from ${plural(obsCount, 'observation')}`];
     if (hiddenFaves) bits.push(`${n(hiddenFaves)} hidden by the favorites filter`);
     if (hiddenSources) bits.push(`${n(hiddenSources)} hidden (source disabled)`);
+    if (hiddenUnticked) bits.push(`${n(hiddenUnticked)} unticked hidden`);
     if (unavailable) bits.push(`${n(unavailable)} unavailable`);
     const line = $('#org-stats');
     line.replaceChildren(document.createTextNode(bits.join(' · ')));
@@ -1063,9 +1100,7 @@
   function kbToggle() {
     const p = kbPhotos()[KB.idx];
     if (!p) return;
-    const st = S.states.get(KB.id);
-    setPhotoSelected(st, p.id, !st.selected_photo_ids.includes(p.id));
-    refreshCard(KB.id);
+    stateAdapter(KB.id).toggle(p.id, !S.states.get(KB.id).selected_photo_ids.includes(p.id));
   }
   document.addEventListener('keydown', (e) => {
     if (S.step !== 'organize' || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1097,6 +1132,12 @@
   }, true);
 
   function refreshCard(id) {
+    const st = S.states.get(id);
+    // A new name can mean a new species group, and a hidden card that has a
+    // photo ticked again (in the viewer) belongs back in the list.
+    const regroup = S.project.settings.grouping !== 'none' && listedGroup.has(id) && listedGroup.get(id) !== groupOf(id).key;
+    const unhide = listedUnticked.has(id) && st && st.selected_photo_ids.length;
+    if (S.step === 'organize' && (regroup || unhide)) { renderOrganize(true); return; }
     const old = renderedCards.get(id);
     if (old && old.isConnected) {
       const card = kbDecorate(obsCard(id, Number(old.dataset.pos)));
@@ -1156,16 +1197,122 @@
     S.states.get(id).photo_order = ids.every((x, i) => x === natural[i]) ? [] : ids;
     markDirty();
   }
-  let photoDrag = null; // {id, pid} while a photo thumbnail is dragged
-  let photoMark = null;
-  const clearPhotoMark = () => { if (photoMark) photoMark.classList.remove('drop-before', 'drop-after'); photoMark = null; };
+  // Dragging a photo within its card, with the mouse or a pen. It starts after
+  // the pointer moves 6 px, so a plain click still opens the viewer. Touch is
+  // left to scroll the page.
+  let photoDragged = false; // swallows the click that ends (or cancels) a drag
+  document.addEventListener('pointerdown', () => { photoDragged = false; }, true);
+  function startPhotoDrag(e, thumb, id, pid, photos) {
+    if (e.button !== 0 || e.pointerType === 'touch' || e.target.closest('input, button')) return;
+    const card = thumb.closest('.obs');
+    if (card) card.draggable = false; // only the ⠿ handle drags the whole card
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let active = false;
+    let mark = null;
+    let after = false;
+    const clear = () => { if (mark) mark.classList.remove('drop-before', 'drop-after'); mark = null; };
+    const move = (ev) => {
+      if (!active) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        active = true;
+        thumb.classList.add('dragging');
+        document.body.classList.add('photo-dragging');
+      }
+      ev.preventDefault();
+      const over = document.elementFromPoint(ev.clientX, ev.clientY);
+      const target = over && over.closest('.thumb.reorderable');
+      if (!target || target === thumb || target.parentElement !== thumb.parentElement) { clear(); return; }
+      const r = target.getBoundingClientRect();
+      after = ev.clientX > r.left + r.width / 2;
+      if (mark !== target) clear();
+      mark = target;
+      target.classList.toggle('drop-after', after);
+      target.classList.toggle('drop-before', !after);
+    };
+    const end = (ev) => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', end);
+      document.removeEventListener('pointercancel', end);
+      document.removeEventListener('keydown', esc, true);
+      if (!active) return;
+      thumb.classList.remove('dragging');
+      document.body.classList.remove('photo-dragging');
+      photoDragged = true; // until the click that follows, or the next press
+      const onto = ev && ev.type === 'pointerup' && mark ? Number(mark.dataset.pid) : null;
+      clear();
+      if (onto === null || onto === pid) return;
+      const rest = photos.map((q) => q.id).filter((x) => x !== pid);
+      movePhoto(id, pid, rest.indexOf(onto) + (after ? 1 : 0));
+      refreshCard(id);
+    };
+    const esc = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); clear(); end(null); } };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+    document.addEventListener('keydown', esc, true);
+  }
 
   const stateAdapter = (id) => ({
     isSelected: (pid) => S.states.get(id).selected_photo_ids.includes(pid),
-    toggle: (pid, on) => { setPhotoSelected(S.states.get(id), pid, on); refreshCard(id); },
+    toggle: (pid, on) => {
+      const st = S.states.get(id);
+      const before = [...st.selected_photo_ids];
+      setPhotoSelected(st, pid, on);
+      afterSelect(id, before);
+    },
+    untickAll: (pids) => {
+      const st = S.states.get(id);
+      const before = [...st.selected_photo_ids];
+      pids.forEach((pid) => setPhotoSelected(st, pid, false));
+      afterSelect(id, before);
+    },
     rotation: (pid) => rotationOf(S.states.get(id), pid),
     rotate: (pid, delta) => { rotatePhoto(S.states.get(id), pid, delta); refreshCard(id); },
   });
+
+  // With Hide unticked on, a card whose last photo was just unticked leaves
+  // the list at once; the toast's Undo ticks its photos again.
+  function afterSelect(id, before) {
+    const st = S.states.get(id);
+    if (!$('#hide-unticked').checked || !before.length || st.selected_photo_ids.length) { refreshCard(id); return; }
+    const card = renderedCards.get(id);
+    if (KB.id === id) {
+      // Keyboard focus goes to the next card, or the one before at the end.
+      const cards = $$('#obs-list .obs');
+      const i = cards.indexOf(card);
+      const next = i < 0 ? null : (cards[i + 1] || cards[i - 1] || null);
+      KB.id = next ? Number(next.dataset.id) : null;
+      KB.idx = 0;
+    }
+    const name = effectiveName(id) || `Observation ${id}`;
+    const hide = () => {
+      if (st.selected_photo_ids.length) { refreshCard(id); return; } // ticked again during the fade
+      if (S.step === 'organize') renderOrganize(true);
+      toast(`Hid ${name}.`, false, 6000, {
+        label: 'Undo',
+        onclick: () => {
+          if (S.states.get(id) !== st) return; // another project loaded since
+          // A photo ticked since (in the viewer) wins: Undo then only shows the card.
+          if (!st.selected_photo_ids.length) {
+            st.selected_photo_ids = before;
+            markDirty();
+          }
+          KB.id = id;
+          KB.idx = 0;
+          if (S.step !== 'organize') { updateStats(); return; }
+          renderOrganize(true);
+          const back = renderedCards.get(id);
+          if (back) back.scrollIntoView({ block: 'nearest' });
+        },
+      });
+    };
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (card && card.isConnected && !still) {
+      card.classList.add('leaving');
+      setTimeout(hide, 180);
+    } else hide();
+  }
 
   function moveObservation(id, targetId, after) {
     const order = S.project.order.filter((x) => x !== id);
@@ -1390,7 +1537,8 @@
             e.target.checked = false;
             toast('None of this observation\'s photos has one of the licenses chosen in More photos.', true);
           }
-        } else photos.forEach((p) => adapter.toggle(p.id, false));
+        } else if (adapter.untickAll) adapter.untickAll(photos.map((p) => p.id));
+        else photos.forEach((p) => adapter.toggle(p.id, false));
         if (review) refreshReviewCard(id);
       },
     });
@@ -1497,44 +1645,16 @@
         }),
         adapter.rotate ? el('div', { class: 'rot-btns' }, turn(-90, 'left', '↺'), turn(90, 'right', '↻')) : null,
       );
-      t.addEventListener('click', () => Viewer.open(id, idx, adapter, review ? () => refreshReviewCard(id) : null));
+      t.dataset.pid = String(p.id);
+      t.addEventListener('click', () => { if (photoDragged) { photoDragged = false; return; } Viewer.open(id, idx, adapter, review ? () => refreshReviewCard(id) : null); });
       if (!review && photos.length > 1) {
-        // Drag a photo onto another of the same observation to change their slide order.
-        t.draggable = true;
+        // Drag a photo onto another of the same observation to change their
+        // slide order. Pointer events, not HTML drag and drop: Chromium on
+        // Wayland shows the drop marker but never delivers the drop.
+        t.classList.add('reorderable');
         t.title = 'Click to enlarge. Drag to change the order of this observation\'s photos.';
-        t.addEventListener('dragstart', (e) => {
-          e.stopPropagation();
-          photoDrag = { id, pid: p.id };
-          t.classList.add('dragging');
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', String(p.id));
-        });
-        t.addEventListener('dragend', () => { photoDrag = null; t.classList.remove('dragging'); clearPhotoMark(); });
-        t.addEventListener('dragover', (e) => {
-          if (!photoDrag || photoDrag.id !== id) return;
-          e.preventDefault();
-          e.stopPropagation();
-          if (photoDrag.pid === p.id) { clearPhotoMark(); return; }
-          const r = t.getBoundingClientRect();
-          const after = e.clientX > r.left + r.width / 2;
-          if (photoMark !== t) clearPhotoMark();
-          photoMark = t;
-          t.classList.toggle('drop-after', after);
-          t.classList.toggle('drop-before', !after);
-        });
-        t.addEventListener('drop', (e) => {
-          if (!photoDrag || photoDrag.id !== id) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const after = t.classList.contains('drop-after');
-          const moving = photoDrag.pid;
-          clearPhotoMark();
-          photoDrag = null;
-          if (moving === p.id) return;
-          const rest = photos.map((q) => q.id).filter((x) => x !== moving);
-          movePhoto(id, moving, rest.indexOf(p.id) + (after ? 1 : 0));
-          refreshCard(id);
-        });
+        t.querySelector('img').draggable = false;
+        t.addEventListener('pointerdown', (e) => startPhotoDrag(e, t, id, p.id, photos));
       }
       if (out) t.title = `${licenseLabel(p.license)}: not one of the licenses chosen for other people's photos in More photos. ${t.title || 'Click to enlarge.'}`;
       thumbs.append(t);
@@ -1542,7 +1662,12 @@
     missing.forEach((pid) => {
       thumbs.append(el('div', { class: 'thumb missing', title: `Photo ${pid}` },
         el('span', {}, 'Photo deleted on iNaturalist', el('br'),
-          el('button', { type: 'button', class: 'btn btn-small', text: 'Dismiss', onclick: () => { setPhotoSelected(st, pid, false); st.known_photo_ids = st.known_photo_ids.filter((x) => x !== pid); refreshCard(id); } }))));
+          el('button', { type: 'button', class: 'btn btn-small', text: 'Dismiss', onclick: () => {
+            const before = [...st.selected_photo_ids];
+            setPhotoSelected(st, pid, false);
+            st.known_photo_ids = st.known_photo_ids.filter((x) => x !== pid);
+            afterSelect(id, before); // Hide unticked may hide the card
+          } }))));
     });
 
     if (review) {
@@ -1752,6 +1877,15 @@
     const needle = $('#find').value.trim();
     announce(needle ? `${plural(shown, 'observation')} match "${needle}".` : shownText(shown));
   }, 200));
+
+  // Hide unticked is a view choice, kept in this browser, not in the project.
+  const HIDE_UNTICKED_KEY = 'dp-hide-unticked';
+  try { $('#hide-unticked').checked = localStorage.getItem(HIDE_UNTICKED_KEY) === '1'; } catch (e) { /* storage blocked */ }
+  $('#hide-unticked').addEventListener('change', (e) => {
+    try { localStorage.setItem(HIDE_UNTICKED_KEY, e.target.checked ? '1' : '0'); } catch (err) { /* storage blocked */ }
+    const shown = renderOrganize();
+    announce(`${e.target.checked ? 'Unticked observations hidden.' : 'Unticked observations shown.'} ${shownText(shown)}`);
+  });
 
   function bulkSelect(on) {
     const { items } = organizeItems();
@@ -2423,8 +2557,9 @@
   const Notes = (() => {
     const claudeOn = document.body.dataset.notesEnabled === '1';
     const webOn = claudeOn && document.body.dataset.notesWeb === '1';
-    $$('[data-notes-claude]').forEach((x) => { x.hidden = !claudeOn; });
-    $$('[data-notes-web]').forEach((x) => { x.hidden = !webOn; });
+    // Not the body: it carries data-notes-web too, as the server's setting.
+    $$('[data-notes-claude]:not(body)').forEach((x) => { x.hidden = !claudeOn; });
+    $$('[data-notes-web]:not(body)').forEach((x) => { x.hidden = !webOn; });
     const WEB_KEY = 'dp-notes-web';
     const picked = new Set(); // observations selected on Preview for "Write notes for selected"
     // The "Search the web" choice is remembered in this browser.
