@@ -134,6 +134,18 @@ def test_grouping_by_species_sorts_by_date_inside_each_species():
     assert group_of(obs[5], states[5], "species", pr)[1] == "Psilocybe sp. 'PNW01'"
 
 
+def test_species_spellings_do_not_interleave_under_a_date_sort():
+    obs = norm(*(make_obs(i, 47602, observed_on=f"2026-01-0{i}") for i in (1, 2, 3)))
+    pr = project(source("a", "alice"), grouping="species")
+    pr = add_observations(pr, [1, 2, 3], obs, {i: ["a"] for i in obs}, placement="append")
+    states = {s.id: s for s in pr.observations}
+    states[2] = states[2].model_copy(update={"overrides": AnnotationOverrides(scientific="amanita muscaria")})
+    pr = pr.model_copy(update={"observations": list(states.values())})
+    order = sort_ids(pr.order, obs, pr, "observed_on", "asc")
+    labels = [group_of(obs[i], states[i], "species", pr)[1] for i in order]
+    assert labels == ["Amanita muscaria", "Amanita muscaria", "amanita muscaria"]
+
+
 def test_min_favorites_filter():
     pr = proj(min_faves=5)
     st = {s.id: s for s in pr.observations}

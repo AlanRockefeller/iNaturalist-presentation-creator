@@ -88,7 +88,10 @@ def group_of(obs: dict | None, state: ObservationState | None, grouping: str, pr
         name = species_of(obs, state)
         if not name:
             return (((1, _HIGH),) * (len(GROUP_RANKS) + 1), UNCLASSIFIED)
-        return (tuple(_text_key(ranks.get(r)) for r in GROUP_RANKS) + (_text_key(name),), name)
+        # The name as written last: each spelling is a bucket of its own, so a
+        # date sort cannot interleave "Amanita muscaria" and "amanita muscaria"
+        # (each change of label starts a new heading and divider).
+        return (tuple(_text_key(ranks.get(r)) for r in GROUP_RANKS) + (_text_key(name), (0, name)), name)
     depth = GROUP_RANKS.index(grouping) + 1
     path = tuple(_text_key(ranks.get(r)) for r in GROUP_RANKS[:depth])
     label = ranks.get(grouping) or UNCLASSIFIED
