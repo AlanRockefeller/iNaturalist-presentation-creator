@@ -341,7 +341,8 @@
   function speciesOf(id) {
     const name = effectiveName(id).split(/\s+/).filter(Boolean).join(' ').replace(/\s+(?:subsp|ssp|var|f)\.\s.*$/, '');
     const words = name.split(' ');
-    if (words.length < 2 || name.endsWith(' sp.') || ['subg.', 'sect.', 'subsect.', 'ser.'].includes(words[1])) return '';
+    const marks = ['subg.', 'sect.', 'subsect.', 'ser.']; // "Amanita sect. Amanita", or "sect. Amanita"
+    if (words.length < 2 || name.endsWith(' sp.') || marks.includes(words[0]) || marks.includes(words[1])) return '';
     return name;
   }
   const GROUP_NAMES = { kingdom: 'Kingdom', phylum: 'Phylum', class: 'Class', order: 'Order', family: 'Family', genus: 'Genus', species: 'Species', source: 'Source' };
@@ -917,11 +918,17 @@
     return hay.includes(needle);
   }
 
+  // What the list last showed: each card's group key, and the cards Hide
+  // unticked left out. refreshCard() redraws the list when either is stale.
+  const listedGroup = new Map();
+  const listedUnticked = new Set();
   function organizeItems() {
     const needle = $('#find').value.trim().toLowerCase();
     const en = enabledSourceIds();
     const items = [];
     const hideUnticked = $('#hide-unticked').checked;
+    listedGroup.clear();
+    listedUnticked.clear();
     let hiddenFaves = 0;
     let hiddenSources = 0;
     let hiddenUnticked = 0;
@@ -937,8 +944,9 @@
       }
       if (!findMatches(id, needle)) continue;
       // Deleted photos still selected keep a card shown: they need a look.
-      if (hideUnticked && !st.selected_photo_ids.length) { hiddenUnticked++; continue; }
+      if (hideUnticked && !st.selected_photo_ids.length) { hiddenUnticked++; listedUnticked.add(id); continue; }
       const g = groupOf(id, en);
+      listedGroup.set(id, g.key);
       if (S.project.settings.grouping !== 'none' && g.label && g.key !== lastGroup) {
         items.push({ type: 'group', key: g.key, label: g.label });
         lastGroup = g.key;
@@ -1122,6 +1130,12 @@
   }, true);
 
   function refreshCard(id) {
+    const st = S.states.get(id);
+    // A new name can mean a new species group, and a hidden card that has a
+    // photo ticked again (in the viewer) belongs back in the list.
+    const regroup = S.project.settings.grouping !== 'none' && listedGroup.has(id) && listedGroup.get(id) !== groupOf(id).key;
+    const unhide = listedUnticked.has(id) && st && st.selected_photo_ids.length;
+    if (S.step === 'organize' && (regroup || unhide)) { renderOrganize(true); return; }
     const old = renderedCards.get(id);
     if (old && old.isConnected) {
       const card = kbDecorate(obsCard(id, Number(old.dataset.pos)));
@@ -1271,13 +1285,17 @@
     }
     const name = effectiveName(id) || `Observation ${id}`;
     const hide = () => {
+      if (st.selected_photo_ids.length) { refreshCard(id); return; } // ticked again during the fade
       if (S.step === 'organize') renderOrganize(true);
       toast(`Hid ${name}.`, false, 6000, {
         label: 'Undo',
         onclick: () => {
           if (S.states.get(id) !== st) return; // another project loaded since
-          st.selected_photo_ids = before;
-          markDirty();
+          // A photo ticked since (in the viewer) wins: Undo then only shows the card.
+          if (!st.selected_photo_ids.length) {
+            st.selected_photo_ids = before;
+            markDirty();
+          }
           KB.id = id;
           KB.idx = 0;
           if (S.step !== 'organize') { updateStats(); return; }

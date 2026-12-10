@@ -39,6 +39,7 @@ def taxonomic_key(obs: dict, state: ObservationState | None) -> tuple:
 
 
 # A subspecies, variety or form groups under its species.
+_SUBDIVISIONS = {"subg.", "sect.", "subsect.", "ser."}  # "Amanita sect. Amanita", or "sect. Amanita"
 _INFRA_RE = re.compile(r"\s+(?:subsp|ssp|var|f)\.\s.*$")
 
 
@@ -51,7 +52,7 @@ def species_of(obs: dict | None, state: ObservationState | None) -> str:
     name = " ".join(effective_name(state, obs).split())
     name = _INFRA_RE.sub("", name)
     words = name.split(" ")
-    if len(words) < 2 or name.endswith(" sp.") or words[1] in ("subg.", "sect.", "subsect.", "ser."):
+    if len(words) < 2 or name.endswith(" sp.") or {words[0], words[1]} & _SUBDIVISIONS:
         return ""
     return name
 

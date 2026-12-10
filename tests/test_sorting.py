@@ -111,7 +111,7 @@ def test_species_of():
     assert name("Pinus contorta subsp. murrayana") == "Pinus contorta"
     assert name("Amanita sp. 'CA01'") == "Amanita sp. 'CA01'"  # provisional
     assert name("Amanita muscaria complex") == "Amanita muscaria complex"
-    for text in ("Amanita sp.", "Amanita sect. Amanita", "Amanitaceae", ""):
+    for text in ("Amanita sp.", "Amanita sect. Amanita", "sect. Amanita", "Amanitaceae", ""):
         assert name(text) == ""
 
 
